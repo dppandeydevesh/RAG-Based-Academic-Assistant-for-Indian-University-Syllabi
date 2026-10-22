@@ -1,0 +1,56 @@
+"""Validated, environment-driven configuration for the ingestion milestone."""
+
+from pathlib import Path
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    """Load ingestion settings from the environment or repository-root .env."""
+
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore", frozen=True)
+
+    subjects: tuple[str, ...] = (
+        "Database Management Systems", "Operating Systems", "Computer Networks"
+    )
+    chunk_size: int = Field(default=450, ge=16, le=4096)
+    chunk_overlap: int = Field(default=60, ge=0)
+    ocr_enabled: bool = True
+    ocr_language: str = Field(default="eng", pattern=r"^[A-Za-z0-9_+]+$")
+    ocr_dpi: int = Field(default=200, ge=72, le=400)
+    ocr_min_characters: int = Field(default=40, ge=0)
+    ocr_timeout_seconds: float = Field(default=30, gt=0, le=300)
+    max_file_mb: int = Field(default=20, ge=1, le=200)
+    max_pages: int = Field(default=300, ge=1, le=2000)
+    max_ocr_pixels: int = Field(default=25_000_000, ge=1)
+    max_docx_uncompressed_mb: int = Field(default=100, ge=1, le=500)
+    max_docx_members: int = Field(default=2000, ge=1)
+    cache_dir: Path = ROOT / "data/cache/ingestion"
+
+    @field_validator("subjects")
+    @classmethod
+    def validate_subjects(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        """Keep the demo limited to three or four distinct named subjects."""
+        names = tuple(name.strip() for name in value)
+        if not 3 <= len(names) <= 4 or any(not name for name in names):
+            raise ValueError("SUBJECTS must contain three or four nonempty names")
+        if len(set(name.casefold() for name in names)) != len(names):
+            raise ValueError("SUBJECTS must be unique")
+        return names
+
+    @field_validator("cache_dir")
+    @classmethod
+    def resolve_cache_dir(cls, value: Path) -> Path:
+        """Resolve relative cache paths against the repository, not the shell cwd."""
+        return value if value.is_absolute() else ROOT / value
+
+    @model_validator(mode="after")
+    def validate_overlap(self) -> "Settings":
+        """Prevent non-advancing chunk windows."""
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
+        return self
+
