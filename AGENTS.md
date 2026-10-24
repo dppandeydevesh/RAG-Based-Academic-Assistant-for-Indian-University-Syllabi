@@ -28,6 +28,10 @@ The initial checkpoint is scaffold + tested ingestion + the next milestone plan.
 
 - Preserve working code. Choose the simplest reasonable interpretation and record ambiguities in `docs/decisions.md`; ask only when blocked.
 - Small conventional commits on `codex/` feature branches, one feature per commit group. Do not push or deploy without authorization.
+- This is a shared GitHub project: contributors submit focused module PRs, review each other's changes, and merge accepted work into the shared default branch. Our work follows the same PR workflow.
+- Confirm our assigned module before starting later feature work. Coordinate changes to shared contracts/configuration with the relevant owners; do not implement teammates' assigned features by assumption.
+- Inspect the shared remote/default branch before publishing. If remote history differs from this initially empty local repository, integrate the feature onto that history; never force-push or overwrite teammates' commits.
+- Before merging a requested PR, inspect its latest diff, tests, review state, and conflicts. Merge only when authorized and the agreed checks/review are satisfied. See `CONTRIBUTING.md`.
 - Type hints and docstrings on public functions; small, readable modules with clean interfaces.
 - Keep `make test` green. Test ingestion/chunking now and retrieval ranking/refusal when those features are added.
 - Use `make lint` for formatting and lint checks. Test actual OCR with `make test-ocr` when Tesseract is installed.
