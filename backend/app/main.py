@@ -9,4 +9,3 @@ app = FastAPI(title="G62 Academic Assistant", version="0.1.0")
 def health() -> dict[str, str]:
     """Report process liveness without implying retrieval/provider readiness."""
     return {"status": "ok", "milestone": "ingestion", "rag_status": "not_implemented"}
-

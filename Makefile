@@ -16,8 +16,8 @@ lint:
 	.venv/bin/ruff format --check backend data/sample
 
 format:
-	.venv/bin/ruff check --fix backend data/sample
 	.venv/bin/ruff format backend data/sample
+	.venv/bin/ruff check --fix backend data/sample
 
 sample:
 	$(PYTHON) data/sample/generate.py

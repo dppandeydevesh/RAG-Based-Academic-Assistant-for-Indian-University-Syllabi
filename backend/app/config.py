@@ -14,7 +14,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore", frozen=True)
 
     subjects: tuple[str, ...] = (
-        "Database Management Systems", "Operating Systems", "Computer Networks"
+        "Database Management Systems",
+        "Operating Systems",
+        "Computer Networks",
     )
     chunk_size: int = Field(default=450, ge=16, le=4096)
     chunk_overlap: int = Field(default=60, ge=0)
@@ -53,4 +55,3 @@ class Settings(BaseSettings):
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
         return self
-
