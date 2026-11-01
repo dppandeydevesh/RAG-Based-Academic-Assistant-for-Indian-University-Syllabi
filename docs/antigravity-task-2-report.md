@@ -128,77 +128,77 @@ All checks passed!
 55 files already formatted
 ```
 
-### D. Temporary Local HTTP Smoke Test (before the 0.35 default update)
-Executed on loopback `127.0.0.1:8008` with synthetic indexed document (`synthetic_dbms.pdf`) and fake embedding/generation providers:
-1. **`GET /health`**:
-   Status: `200`
-   Payload:
-   ```json
-   {"status": "ok", "milestone": "ingestion", "rag_status": "not_implemented"}
-   ```
-2. **`GET /subjects`**:
-   Status: `200`
-   Payload:
-   ```json
-   {"subjects": ["Database Management Systems", "Operating Systems", "Computer Networks"]}
-   ```
-3. **`POST /ask` (supported query with unit filter)**:
-   Request:
-   ```json
-   {"query": "relational keys", "subject": "Database Management Systems", "unit": 1}
-   ```
-   Status: `200`
-   Payload:
-   ```json
-   {
-     "query": "relational keys",
-     "answer": "According to the provided sources: UNIT I: Relational data",
-     "citations": [
-       {
-         "chunk_id": "a6eb870655a6550524075ddfc7e9e8550f298641fd554b97ce90278fb0ffb402",
-         "source_file": "synthetic_dbms.pdf",
-         "unit": 1,
-         "page": 1,
-         "page_kind": "pdf_page",
-         "snippet": "UNIT I: Relational data\nTopic: Keys\nSYNTHETIC G62 SAMPLE - NOT AN OFFICIAL UNIVERSITY DOCUMENT\n\nIn the fictional CampusLab database, Student has the attributes\nstudent_id, name, and programme. Its primary key is student_id.\nEnrollment has student_id and course_id. Together they form its\ncomposite primary key. Enrollment.student_id refers to Student.",
-         "score": 0.06121363170216057
-       }
-     ],
-     "refused": false
-   }
-   ```
-4. **`POST /ask` (unsupported query)**:
-   Request:
-   ```json
-   {"query": "quantum gravity black holes unsupported", "subject": "Database Management Systems"}
-   ```
-   Status: `200`
-   Payload:
-   ```json
-   {
-     "query": "quantum gravity black holes unsupported",
-     "answer": "Not found in the provided sources",
-     "citations": [],
-     "refused": true
-   }
-   ```
-5. **`POST /ask` (invalid subject filter)**:
-   Request:
-   ```json
-   {"query": "keys", "subject": "Nonexistent Subject"}
-   ```
-   Status: `400`
-   Payload:
-   ```json
-   {
-     "detail": "Subject 'Nonexistent Subject' is not one of the configured subjects: Database Management Systems, Operating Systems, Computer Networks"
-   }
-   ```
-The temporary server was cleanly terminated after executing the smoke test.
-This smoke test was run before commit `e1c6229`, while the configured score threshold was `0.0`.
-Its supported example scored `0.061`, so it would be refused under the final `0.35` default. It is
-historical API-path evidence only; the final threshold behavior is covered by deterministic tests,
-and no supported-answer claim is made for the synthetic corpus.
+### D. Temporary Local HTTP Smoke Tests
+
+Executed on loopback with synthetic indexed document (`synthetic_dbms.pdf`) and fake embedding/generation providers:
+
+#### 1. Smoke test with default uncalibrated threshold (`0.35`)
+Server started with default settings on `127.0.0.1:8009`:
+- **`GET /health`**: Status `200`
+  ```json
+  {"status": "ok", "milestone": "ingestion", "rag_status": "not_implemented"}
+  ```
+- **`GET /subjects`**: Status `200`
+  ```json
+  {"subjects": ["Database Management Systems", "Operating Systems", "Computer Networks"]}
+  ```
+- **`POST /ask` with default 0.35 evidence gate (query: "relational keys", unit 1)**:
+  Pseudo-embedding similarity is 0.0612. Because $0.0612 < 0.35$, the chunk is gated out—proving that a score $\ge 0$ is not enough evidence by itself to justify generation. The endpoint immediately refuses without invoking the LLM:
+  Status `200`
+  ```json
+  {
+    "query": "relational keys",
+    "answer": "Not found in the provided sources",
+    "citations": [],
+    "refused": true
+  }
+  ```
+- **`POST /ask` (unsupported query: "quantum gravity black holes unsupported")**:
+  Status `200`
+  ```json
+  {
+    "query": "quantum gravity black holes unsupported",
+    "answer": "Not found in the provided sources",
+    "citations": [],
+    "refused": true
+  }
+  ```
+- **`POST /ask` (invalid subject: "Nonexistent Subject")**:
+  Status `400`
+  ```json
+  {
+    "detail": "Subject 'Nonexistent Subject' is not one of the configured subjects: Database Management Systems, Operating Systems, Computer Networks"
+  }
+  ```
+
+#### 2. Verification of grounded answer path when score meets threshold
+Server started with `RETRIEVAL_SCORE_THRESHOLD=0.0` on `127.0.0.1:8010` to permit the synthetic pseudo-vector match ($0.0612 \ge 0.0$):
+- **`POST /ask` (query: "relational keys", unit 1)**:
+  Status `200`
+  ```json
+  {
+    "query": "relational keys",
+    "answer": "According to the provided sources: UNIT I: Relational data",
+    "citations": [
+      {
+        "chunk_id": "a6eb870655a6550524075ddfc7e9e8550f298641fd554b97ce90278fb0ffb402",
+        "source_file": "synthetic_dbms.pdf",
+        "unit": 1,
+        "page": 1,
+        "page_kind": "pdf_page",
+        "snippet": "UNIT I: Relational data\nTopic: Keys\nSYNTHETIC G62 SAMPLE - NOT AN OFFICIAL UNIVERSITY DOCUMENT\n\nIn the fictional CampusLab database, Student has the attributes\nstudent_id, name, and programme. Its primary key is student_id.\nEnrollment has student_id and course_id. Together they form its\ncomposite primary key. Enrollment.student_id refers to Student.",
+        "score": 0.06121363170216057
+      }
+    ],
+    "refused": false
+  }
+  ```
+Both temporary servers were cleanly terminated after execution.
+Run 1 demonstrates evidence gating with the final `0.35` default: weak pseudo-embedding matches
+(score `0.061`) are refused because positive similarity is not enough evidence for generation.
+Run 2 demonstrates the positive answer and citation path when matches meet the server threshold.
+Final threshold gating is covered by deterministic unit/integration tests; no supported-answer claim
+is made for the uncalibrated synthetic corpus.
 
 ### E. Codex Independent Review Follow-up
 

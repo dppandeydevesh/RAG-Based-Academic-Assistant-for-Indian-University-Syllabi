@@ -61,6 +61,7 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 ## In progress
 
 - Branch `codex/grounded-ask` contains Task 2 implementation, locally reviewed by Codex; no push or PR has been made.
+- Branch `codex/hybrid-retrieval` is scoped for Task 3 (BM25 plus reciprocal-rank fusion only), following the 8 November core-application plan. Antigravity will implement; Codex will independently review before any publication.
 
 ## Blocked / not verified
 
