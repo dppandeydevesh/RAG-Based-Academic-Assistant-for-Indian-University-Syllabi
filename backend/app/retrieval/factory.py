@@ -8,6 +8,7 @@ from app.retrieval.fake import FakeEmbeddingClient
 from app.retrieval.gemini import GeminiEmbeddingClient
 from app.retrieval.manifest import ManifestStore
 from app.retrieval.qdrant import QdrantVectorStore
+from app.retrieval.service import RetrievalService
 
 
 def create_embedding_client(
@@ -70,3 +71,21 @@ def create_manifest_store(settings: Settings | None = None) -> ManifestStore:
     """Create the configured SQLite document manifest store."""
     settings = settings or Settings()
     return ManifestStore(settings.sqlite_path)
+
+
+def create_retrieval_service(
+    settings: Settings | None = None,
+    *,
+    embedding_client: EmbeddingClient | None = None,
+    vector_store: QdrantVectorStore | None = None,
+) -> RetrievalService:
+    """Create a configured retrieval service instance."""
+    settings = settings or Settings()
+    client = embedding_client or create_embedding_client(settings)
+    store = vector_store or create_vector_store(settings)
+    return RetrievalService(
+        embedding_client=client,
+        vector_store=store,
+        default_top_k=settings.retrieval_top_k,
+        score_threshold=settings.retrieval_score_threshold,
+    )

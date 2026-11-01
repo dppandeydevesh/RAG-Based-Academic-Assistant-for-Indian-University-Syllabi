@@ -20,6 +20,7 @@ from app.retrieval.errors import (
 from app.retrieval.factory import (
     create_embedding_client,
     create_manifest_store,
+    create_retrieval_service,
     create_vector_store,
 )
 from app.retrieval.fake import FakeEmbeddingClient
@@ -27,6 +28,7 @@ from app.retrieval.gemini import GeminiEmbeddingClient
 from app.retrieval.indexer import IndexingResult, IndexPipeline
 from app.retrieval.manifest import DocumentManifest, ManifestStore
 from app.retrieval.qdrant import QdrantVectorStore
+from app.retrieval.service import RetrievalService
 
 __all__ = [
     "BGEEmbeddingClient",
@@ -47,10 +49,12 @@ __all__ = [
     "QdrantVectorStore",
     "RateLimitError",
     "RetrievalError",
+    "RetrievalService",
     "SearchResult",
     "VectorFilter",
     "VectorStore",
     "create_embedding_client",
     "create_manifest_store",
+    "create_retrieval_service",
     "create_vector_store",
 ]
