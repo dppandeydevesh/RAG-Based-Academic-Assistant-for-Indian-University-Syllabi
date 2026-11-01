@@ -103,7 +103,7 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 ## In progress
 
-- Task 5 review is complete on local branch `codex/admin-ingest`; review corrections are ready for a local commit. Nothing has been pushed.
+- Task 5 review is complete on local branch `codex/admin-ingest`; review corrections are committed locally as `6f8fc6c`. Nothing has been pushed.
 
 ## Blocked / not verified
 
@@ -118,5 +118,5 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 ## Next
 
-- Next: Task 6 frontend sign-in, student chat/citations, and admin upload UI, following `docs/next-milestone.md`.
+- Task 6 is the frontend sign-in, student chat/citations, and admin upload UI, following `docs/next-milestone.md`.
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.
