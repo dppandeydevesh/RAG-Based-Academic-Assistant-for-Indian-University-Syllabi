@@ -7,6 +7,7 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import app.api.deps as api_deps
 import pytest
 from app.api.deps import get_index_pipeline, get_settings
 from app.auth.deps import get_user_store
@@ -311,6 +312,17 @@ def test_ingest_missing_credentials_returns_401(sample_pdf: Path):
             data={"subject": "Database Management Systems", "doc_type": "notes"},
             files={"file": ("database_notes.pdf", f, "application/pdf")},
         )
+    assert response.status_code == 401
+
+
+def test_ingest_checks_auth_before_parsing_malformed_multipart():
+    """Unauthenticated malformed uploads are rejected before multipart parsing."""
+    client = TestClient(app)
+    response = client.post(
+        "/ingest",
+        content=b"not a multipart body",
+        headers={"Content-Type": "multipart/form-data; boundary=missing-boundary"},
+    )
     assert response.status_code == 401
     assert "Missing authentication credentials" in response.json()["detail"]
 
@@ -630,6 +642,29 @@ def test_ingest_cleans_up_temp_directory(
     finally:
         routes_module.tempfile.mkdtemp = real_mkdtemp
         app.dependency_overrides.clear()
+
+
+def test_index_pipeline_dependency_closes_resources_on_partial_setup_failure(
+    ingest_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    embedding_client = MagicMock()
+
+    monkeypatch.setattr(
+        api_deps,
+        "create_embedding_client",
+        lambda settings, use_cache: embedding_client,
+    )
+
+    def fail_to_create_vector_store(settings):
+        raise RuntimeError("vector store setup failed")
+
+    monkeypatch.setattr(api_deps, "create_vector_store", fail_to_create_vector_store)
+    dependency = api_deps.get_index_pipeline(ingest_settings)
+    with pytest.raises(RuntimeError, match="vector store setup failed"):
+        next(dependency)
+
+    embedding_client.close.assert_called_once_with()
 
 
 # ---------------------------------------------------------------------------

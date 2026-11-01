@@ -31,30 +31,26 @@ In accordance with `docs/antigravity-task-5.md`, `AGENTS.md`, and `STATUS.md`:
      - `warnings`: List of non-fatal warnings (e.g. DOCX logical pagination advisory).
 
 4. **Protected Admin Upload Route (`backend/app/api/routes.py`)**:
-   - Implemented `POST /ingest` accepting multipart form data:
-     - `file: UploadFile = File(...)`
-     - `subject: str = Form(...)`
-     - `doc_type: str = Form(...)`
-     - `unit: int | None = Form(None)`
-     - `year: int | None = Form(None)`
-   - **Role Protection**: Enforced with `require_admin` dependency (`require_roles("admin")`). Missing or invalid tokens return HTTP 401; authenticated students return HTTP 403 Forbidden.
+   - Implemented `POST /ingest` accepting multipart form data: file, subject, doc_type, and optional unit/year.
+   - **Role Protection**: Enforced with `require_admin`. The endpoint takes a raw `Request`, so authentication runs before multipart parsing. Missing or invalid tokens return HTTP 401; authenticated students return HTTP 403 Forbidden.
    - **Form & Metadata Validation**:
-     - Subject must belong to configured `settings.subjects` (HTTP 422).
-     - Validates `doc_type` and optional `unit` and `year` via `DocumentTags(subject=..., doc_type=..., unit=..., year=...)` (HTTP 422).
+     - Subject must belong to configured `settings.subjects` (HTTP 400).
+     - Validates `doc_type` (HTTP 400) and optional `unit`/`year` integers and ranges (HTTP 422).
      - Validates file extension against allowed formats: `.pdf` and `.docx` (HTTP 400).
    - **Filename Sanitization & Display Provenance**:
-     - Extracts basename using `Path(raw_filename).name`, strips directory traversal sequences (`..`), forward/backward slashes, and null bytes (`\x00`).
+     - Extracts a basename, rejects backslashes and null bytes, and uses the sanitized name for provenance. Temporary filesystem paths are not returned.
      - Ensures display filename recorded in `doc.source_file`, document manifests, and vector chunk metadata matches the clean source name without leaking internal filesystem paths.
    - **Bounded Streaming Copy**:
      - Streams uploaded file content in 64 KiB chunks to a temporary file inside an isolated temporary directory (`tempfile.mkdtemp(prefix="academic_upload_")`).
-     - Tracks accumulated bytes against `settings.max_file_mb * 1024 * 1024`. If exceeded, terminates immediately with HTTP 413 `Content Too Large`.
+     - Requires `Content-Length` after authorization and caps the total multipart request at the configured file size plus 64 KiB of framing; parsing is limited to one file and four fields.
+     - Tracks uploaded file bytes against `settings.max_file_mb * 1024 * 1024`. If exceeded, terminates immediately with HTTP 413 `Content Too Large`.
      - Validates that written file size > 0; empty uploads are rejected with HTTP 400.
    - **Pipeline Execution**:
-     - Calls existing `ingest_document(temp_path, tags=tags, source_file=sanitized_filename)` directly.
-     - Calls `pipeline.index_document(doc, force=False)` directly. Reuses unchanged documents and handles replacement of modified revisions cleanly.
+     - Calls existing `ingest_document(path=temp_path, tags=tags, settings=settings, use_cache=True, force=False)` directly.
+     - Calls `index_pipeline.index_document(ingestion_result)` directly. Reuses unchanged documents and handles replacement of modified revisions.
    - **Error Mapping**:
-     - `IngestionError` and `MetadataConflictError` -> HTTP 400.
-     - `ValidationError` -> HTTP 422.
+     - `IngestionError` -> HTTP 400.
+     - `ValidationError` and malformed optional integer fields -> HTTP 422.
      - `MissingApiKeyError` -> HTTP 503.
      - `RateLimitError` -> HTTP 429.
      - `EmbeddingTimeoutError` -> HTTP 504.
@@ -70,19 +66,20 @@ In accordance with `docs/antigravity-task-5.md`, `AGENTS.md`, and `STATUS.md`:
    - Updated `backend/tests/test_health.py` and `backend/tests/test_auth.py` to assert that unauthenticated requests to `/ingest` return HTTP 401 (route exists and requires authentication) while non-existent routes (`/upload`, `/api/ingest`) return HTTP 404.
 
 6. **Comprehensive Test Suite (`backend/tests/test_ingest_api.py`)**:
-   - Added 23 deterministic unit and integration tests covering:
+   - Added 25 deterministic unit and integration tests covering:
      - Admin PDF ingestion returning 200 with status `"indexed"`, chunks, and document ID.
      - Repeat identical upload returning status `"unchanged"` with 0 chunks indexed.
      - Content update replacing obsolete chunks with status `"replaced"`.
      - Admin DOCX ingestion returning logical-page warnings.
      - Role denial: student user receives HTTP 403 Forbidden.
      - Unauthenticated denial: missing token, invalid signature, and expired token return HTTP 401.
-     - Metadata validation: unknown subject, invalid doc_type, out-of-range unit, and future year return HTTP 422.
+     - Authentication is checked before parsing malformed multipart bodies.
+     - Metadata validation: unknown subject and invalid doc_type return HTTP 400; malformed or out-of-range unit/year values return HTTP 422.
      - Input validation: empty file returns 400; unsupported extensions (`.txt`, `.exe`) return 400.
      - Security: path traversal filename sanitization, Windows backslash rejection.
      - Size limits: file exceeding `max_file_mb` returns HTTP 413.
      - Malformed inputs: corrupted/truncated PDF returns HTTP 400.
-     - Resource cleanup: verifies temp directory is removed on success and failure.
+     - Resource cleanup: verifies temp directory removal and partial index-pipeline setup cleanup.
      - Provider error mapping: verified 503 on missing API key, 429 on rate limit, 504 on timeout, 502 on upstream provider error.
      - Schema coexistence: verified user store, document manifests, and vector store operate side-by-side without interference.
 
@@ -97,16 +94,9 @@ make test
 ```
 Result:
 ```
-================ 197 passed, 1 deselected, 6 warnings in 2.72s =================
+================ 199 passed, 1 deselected, 6 warnings in 2.83s =================
 ```
-Includes:
-- 23 new dedicated admin ingestion API tests (`backend/tests/test_ingest_api.py`).
-- 25 authentication & authorization tests (`backend/tests/test_auth.py`).
-- 27 BM25, RRF, and hybrid retrieval tests (`backend/tests/test_bm25.py`, `backend/tests/test_rrf.py`).
-- 13 API route tests (`backend/tests/test_api.py`).
-- 4 health & public endpoint tests (`backend/tests/test_health.py`).
-- 34 indexing, manifest, and embedding tests (`backend/tests/test_indexing.py`, `backend/tests/test_embeddings.py`).
-- 71 ingestion, chunking, and document parser tests (`backend/tests/test_ingestion.py`, etc.).
+Includes 25 new deterministic admin-ingestion API tests plus all existing offline tests.
 
 ### B. Real OCR Integration Test (`make test-ocr`)
 Command:
@@ -115,7 +105,7 @@ make test-ocr
 ```
 Result:
 ```
-================ 1 passed, 197 deselected, 6 warnings in 0.41s =================
+================ 1 passed, 199 deselected, 6 warnings in 0.49s =================
 ```
 
 ### C. Linting & Formatting (`make lint`)
@@ -136,7 +126,7 @@ Command:
 ```bash
 git diff --check
 ```
-Result: Clean (no whitespace issues or merge conflict markers).
+Result: Clean after report formatting (no whitespace issues or merge conflict markers).
 
 ---
 
@@ -145,16 +135,17 @@ Result: Clean (no whitespace issues or merge conflict markers).
 ### Modified Files:
 - `pyproject.toml`: Added `python-multipart>=0.0.18,<0.1` dependency.
 - `uv.lock`: Resolved `python-multipart==0.0.33` locked package.
-- `backend/app/api/deps.py`: Added `get_index_pipeline` dependency with cleanup in `finally`.
+- `backend/app/api/deps.py`: Added `get_index_pipeline` dependency with partial-setup and request cleanup.
 - `backend/app/api/models.py`: Added `IngestResponse` Pydantic model.
-- `backend/app/api/routes.py`: Implemented protected `POST /ingest` endpoint with validation, streaming bounded copy, temp cleanup, and error mapping.
+- `backend/app/api/routes.py`: Implemented protected `POST /ingest` endpoint with auth-before-parse ordering, request-size limits, validation, streaming bounded copy, temp cleanup, and error mapping.
+- `backend/app/retrieval/manifest.py`: Allowed sequential cross-thread use of a request-confined SQLite connection between async parsing and worker contexts.
 - `backend/tests/test_health.py`: Updated unauthenticated `/ingest` assertion from 404 to 401.
 - `backend/tests/test_auth.py`: Updated unauthenticated `/ingest` assertion to 401 and confirmed absence of alternate upload routes (`/upload`, `/api/ingest`).
 - `docs/decisions.md`: Documented Task 5 architectural and security decisions.
 - `STATUS.md`: Updated project status, test counts, and progress tracking.
 
-### New Untracked Files:
-- `backend/tests/test_ingest_api.py`: 23 comprehensive tests for the admin upload endpoint.
+### New Files:
+- `backend/tests/test_ingest_api.py`: 25 comprehensive tests for the admin upload endpoint.
 - `docs/antigravity-task-5.md`: Task 5 prompt specification.
 - `docs/antigravity-task-5-report.md`: This implementation report.
 
@@ -164,8 +155,10 @@ Result: Clean (no whitespace issues or merge conflict markers).
 
 1. **HTTP 413 Status Code**: Used Starlette's `status.HTTP_413_CONTENT_TOO_LARGE` (value 413) instead of deprecated `HTTP_413_REQUEST_ENTITY_TOO_LARGE` to ensure compatibility and eliminate deprecation warnings.
 2. **Display Provenance vs. Temp Directory**: The temporary file is written to `temp_dir / sanitized_filename`. When passed to `ingest_document`, `doc.source_file` is set to `temp_path.name`, preserving the clean sanitized source filename in SQLite document manifests and vector metadata without leaking internal temporary paths.
-3. **Bounded Streaming Copy**: Rather than reading entire uploads into memory via `file.read()`, the file is read in 64 KiB chunks and streamed to disk while tallying cumulative byte count. This strictly prevents memory exhaustion (DoS) from oversized payloads.
-4. **Lifecycle Resource Cleanup**: FastAPI generator dependency `get_index_pipeline` yields the pipeline and calls `.close()` on all underlying stores in `finally`. Similarly, uploaded file handles and temporary directories are guaranteed to be closed and deleted in route-level `finally` blocks.
+3. **Bounded Request and File Sizes**: Authorization runs before multipart parsing. The declared request length is capped to the file-size limit plus 64 KiB of framing, and file bytes are copied to disk in 64 KiB chunks with a second exact file-size check.
+4. **Lifecycle Resource Cleanup**: FastAPI generator dependency `get_index_pipeline` yields the pipeline and closes initialized resources in `ExitStack`, including if later setup fails. Uploaded file handles and temporary directories are also closed and deleted in route-level `finally` blocks.
+
+5. **Independent Review Corrections**: Codex moved multipart parsing after the admin dependency, added request `Content-Length` and parser field/file limits, and added a regression test proving malformed unauthenticated bodies return 401 before parsing. The manifest connection now permits sequential cross-thread use required by the async route, and `ExitStack` closes already-created resources if later pipeline setup fails.
 
 ---
 

@@ -1,6 +1,7 @@
 """Dependency injection providers for FastAPI routes."""
 
 from collections.abc import Generator
+from contextlib import ExitStack
 from typing import Annotated
 
 from fastapi import Depends
@@ -27,16 +28,15 @@ def get_index_pipeline(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Generator[IndexPipeline, None, None]:
     """Instantiate and clean up request-scoped IndexPipeline resources."""
-    embedding_client = create_embedding_client(settings, use_cache=True)
-    vector_store = create_vector_store(settings)
-    manifest_store = create_manifest_store(settings)
-    pipeline = IndexPipeline(vector_store, manifest_store, embedding_client)
-    try:
+    with ExitStack() as stack:
+        embedding_client = create_embedding_client(settings, use_cache=True)
+        stack.callback(embedding_client.close)
+        vector_store = create_vector_store(settings)
+        stack.callback(vector_store.close)
+        manifest_store = create_manifest_store(settings)
+        stack.callback(manifest_store.close)
+        pipeline = IndexPipeline(vector_store, manifest_store, embedding_client)
         yield pipeline
-    finally:
-        manifest_store.close()
-        vector_store.close()
-        embedding_client.close()
 
 
 __all__ = [

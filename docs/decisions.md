@@ -387,6 +387,11 @@ CREATE TABLE IF NOT EXISTS users (
   (e.g. `/upload`, `/api/ingest`, `/admin/upload`) return HTTP 404 Not Found.
 - **Multipart form schema**: Accepts `file` (`UploadFile`), `subject` (string), `doc_type` (string),
   optional `unit` (integer 1-99), and optional `year` (integer 1900-2200).
+- **Authenticate before parsing**: The route accepts a raw `Request` so FastAPI does not parse the
+  multipart body before `require_admin` runs. After authorization, it requires a valid
+  `Content-Length`, caps total multipart bytes at the configured file limit plus 64 KiB of framing,
+  and limits parsing to one file and four fields. The uploaded file is also checked against the
+  configured file limit while copying it in bounded chunks.
 - **Public endpoints untouched**: `GET /health` and `GET /subjects` remain completely public. `POST /ask`
   remains student/admin protected.
 
@@ -421,7 +426,9 @@ CREATE TABLE IF NOT EXISTS users (
   replacement (`status="replaced"`) work identically across both CLI and HTTP entry points.
 - **Request-scoped store lifecycle**: The FastAPI dependency `get_index_pipeline` provides an `IndexPipeline`
   with request-scoped `ManifestStore`, `QdrantVectorStore`, and `EmbeddingClient` instances, ensuring all
-  database and vector-store connections are closed in a generator `finally` block on every request.
+  database and vector-store connections are closed on every request, including partial setup failure.
+  The SQLite manifest connection permits sequential use across FastAPI's async parsing and worker
+  contexts; each connection remains confined to one request.
 
 ### Response model and error mapping
 

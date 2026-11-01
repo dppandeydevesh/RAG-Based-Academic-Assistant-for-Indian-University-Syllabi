@@ -49,7 +49,11 @@ class ManifestStore:
 
     def _get_conn(self) -> sqlite3.Connection:
         if self._conn is None:
-            self._conn = sqlite3.connect(self.db_path)
+            # The API creates request-scoped stores in sync dependencies and may
+            # use them later from an async route's worker context. Each store is
+            # confined to one request, so operations on this connection remain
+            # sequential while allowing its cleanup to run in another thread.
+            self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
             self._conn.row_factory = sqlite3.Row
             self._conn.execute("PRAGMA foreign_keys = ON;")
             self._conn.execute("PRAGMA journal_mode = WAL;")

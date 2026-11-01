@@ -7,8 +7,9 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, status
 from pydantic import ValidationError
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.api.deps import (
     get_generation_service,
@@ -202,15 +203,84 @@ def ask_question(
     response_model=IngestResponse,
     summary="Ingest and index an academic course document (admin only)",
 )
-def ingest_document_route(
-    file: Annotated[UploadFile, File(...)],
-    subject: Annotated[str, Form(...)],
-    doc_type: Annotated[str, Form(...)],
+async def ingest_document_route(
+    request: Request,
     admin_user: Annotated[AuthenticatedUser, Depends(require_admin)],
     settings: Annotated[Settings, Depends(get_settings)],
     index_pipeline: Annotated[IndexPipeline, Depends(get_index_pipeline)],
-    unit: Annotated[int | None, Form()] = None,
-    year: Annotated[int | None, Form()] = None,
+) -> IngestResponse:
+    """Authenticate before parsing bounded multipart input, then ingest the upload."""
+    max_bytes = settings.max_file_mb * 1024 * 1024
+    content_length = request.headers.get("content-length")
+    if content_length is None:
+        raise HTTPException(
+            status_code=status.HTTP_411_LENGTH_REQUIRED,
+            detail="Content-Length is required for document uploads.",
+        )
+    try:
+        request_bytes = int(content_length)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid Content-Length header.",
+        ) from exc
+    # Allow bounded multipart framing and text fields around the configured file limit.
+    if request_bytes < 0 or request_bytes > max_bytes + 64 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"Upload request exceeds the maximum allowed size of {settings.max_file_mb} MB.",
+        )
+
+    try:
+        form = await request.form(max_files=1, max_fields=4)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Malformed multipart upload.",
+        ) from exc
+    try:
+        file = form.get("file")
+        subject = form.get("subject")
+        doc_type = form.get("doc_type")
+        unit_value = form.get("unit")
+        year_value = form.get("year")
+        if not isinstance(file, StarletteUploadFile):
+            raise HTTPException(status_code=422, detail="A file field is required.")
+        if not isinstance(subject, str) or not isinstance(doc_type, str):
+            raise HTTPException(
+                status_code=422,
+                detail="Subject and doc_type form fields are required.",
+            )
+        try:
+            unit = int(unit_value) if unit_value not in (None, "") else None
+            year = int(year_value) if year_value not in (None, "") else None
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail="Unit and year form fields must be integers.",
+            ) from exc
+        return _ingest_document(
+            file=file,
+            subject=subject,
+            doc_type=doc_type,
+            settings=settings,
+            index_pipeline=index_pipeline,
+            unit=unit,
+            year=year,
+        )
+    finally:
+        await form.close()
+
+
+def _ingest_document(
+    *,
+    file: UploadFile,
+    subject: str,
+    doc_type: str,
+    settings: Settings,
+    index_pipeline: IndexPipeline,
+    unit: int | None,
+    year: int | None,
 ) -> IngestResponse:
     """Ingest and index a PDF or DOCX syllabus document with validated metadata.
 
