@@ -4,6 +4,8 @@ from unittest.mock import MagicMock
 
 import pytest
 from app.api.deps import get_generation_service, get_settings
+from app.auth.deps import require_student_or_admin
+from app.auth.models import AuthenticatedUser, UserRole
 from app.config import Settings
 from app.generation.errors import (
     GenerationProviderError,
@@ -71,12 +73,38 @@ def mock_service():
     )
 
 
+@pytest.fixture(autouse=True)
+def default_auth_override():
+    app.dependency_overrides[require_student_or_admin] = lambda: AuthenticatedUser(
+        username="test_student",
+        role=UserRole.STUDENT,
+    )
+    yield
+    app.dependency_overrides.pop(require_student_or_admin, None)
+
+
 @pytest.fixture
 def client(mock_service):
     app.dependency_overrides[get_generation_service] = lambda: mock_service
     test_client = TestClient(app)
     yield test_client
-    app.dependency_overrides.clear()
+    app.dependency_overrides.pop(get_generation_service, None)
+
+
+def test_post_ask_unauthenticated_returns_401(mock_service):
+    # Remove auth override to verify default route protection
+    app.dependency_overrides.pop(require_student_or_admin, None)
+    app.dependency_overrides[get_generation_service] = lambda: mock_service
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/ask",
+            json={"query": "What is a primary key?"},
+        )
+        assert response.status_code == 401
+        assert "Missing authentication credentials" in response.json()["detail"]
+    finally:
+        app.dependency_overrides.pop(get_generation_service, None)
 
 
 def test_get_subjects(client):
