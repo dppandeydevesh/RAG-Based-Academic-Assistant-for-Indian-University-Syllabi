@@ -68,15 +68,30 @@ Last updated: 1 November 2026 (Asia/Kolkata).
   - `make test`: **145 passed**, 1 deselected. `make test-ocr`: **1 passed**, 145 deselected. `make lint`: passed.
   - Focused temporary local smoke check verified loopback `/ask` with supported hybrid answer/citation and exact refusal for unsupported question.
   - Task 3 implementation report written to `docs/antigravity-task-3-report.md`.
+- Implemented Task 4 (SQLite authentication, Argon2id hashing, signed JWTs, and role-gated API):
+  - Verified `argon2-cffi` (25.1.0) and `pyjwt` (2.15.1) from PyPI source metadata; added dependencies and locked deterministically with `uv`.
+  - Implemented `UserStore` in `backend/app/auth/store.py` operating on configured `SQLITE_PATH` (`data/metadata.sqlite3`), storing users alongside `index_metadata` and `document_manifests` without conflicts or schema interference.
+  - Case-insensitive username normalization and validation; uniqueness constraint enforcement via SQLite transactions.
+  - Memory-hard password hashing using Argon2id (`Type.ID`, time cost 3, memory cost 64 MiB, parallelism 4); plaintext passwords are never stored, logged, or returned in API responses.
+  - JWT token issuance and claims verification (`backend/app/auth/jwt.py`); HMAC-SHA256 (`HS256`) with standard claims (`sub`, `role`, `iat`, `exp`).
+  - Read `JWT_SECRET` strictly from `.env` or process environment with no default or fallback development secret; missing secret produces actionable server-side 500 error without leaking credentials.
+  - FastAPI auth dependencies (`backend/app/auth/deps.py`): `get_user_store`, `get_current_user`, `require_roles`, `require_student_or_admin`, `require_admin`.
+  - Login route `POST /auth/login` (and aliases `/auth/token`, `/login`) returning bearer access token and expiration.
+  - Protected `POST /ask` requiring valid `student` or `admin` token (returns 401 for absent, expired, invalid, or mismatched credentials).
+  - Kept `GET /subjects` and `GET /health` public; verified absence of `POST /ingest` (returns 404).
+  - Provided local CLI `academic-auth` (`python -m app.auth.cli`) for account management (`create-user`, `list-users`) with explicit role requirement (`student` or `admin`) and non-echoing password prompts.
+  - Added 25 new tests in `backend/tests/test_auth.py` and updated `backend/tests/test_api.py`.
+  - `make test`: **171 passed**, 1 deselected. `make test-ocr`: **1 passed**, 171 deselected. `make lint`: passed. `git diff --check`: passed.
+  - Task 4 implementation report written to `docs/antigravity-task-4-report.md`.
 
 ## In progress
 
-- Branch `codex/hybrid-retrieval` contains Task 3 implementation; stopping for Codex independent review before publication.
+- Branch `codex/sqlite-auth` contains Task 4 implementation; stopping for Codex independent review before publication.
 
 ## Blocked / not verified
 
 - Rechecked GitHub access on 1 November: the connector reports `push=false`; local `gh` is signed in as `PrakharD2309` with `viewerPermission=READ`. Publication requires collaborator write access or authentication as an authorized account. No branch push, PR creation, or merge has been performed.
-- Cross-encoder reranking, JWT auth, protected `/ingest`, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
+- Cross-encoder reranking, protected `/ingest`, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
 - Evidence threshold (`0.35`) is an uncalibrated provisional nonzero default; score >= 0 is not enough evidence by itself to justify generation. Only real authorized university materials and reviewed evaluation questions can calibrate it; tests assert gating behavior, not semantic quality.
 - The API currently creates a generation/retrieval service per `/ask` request; the BM25 factory therefore scrolls Qdrant and rebuilds the in-memory index per request. `refresh_bm25()` applies to long-lived retrieval-service instances, which the API does not currently retain. Corpus-size and latency measurements have not been collected; consider an application-scoped service and explicit refresh/shutdown behavior if local scans become costly.
 - DOCX pagination is logical, not verified physical pagination. OCR can misread unit labels; unresolved headings stay unassigned rather than guessed. Complex PDF layouts and mixed text/image pages require source QA.
@@ -86,6 +101,6 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 ## Next
 
-- Codex independent review of Task 3 on `codex/hybrid-retrieval`.
-- Prepare Milestone 3 next steps (cross-encoder reranking, SQLite users/auth, and protected upload).
+- Codex independent review of Task 4 on `codex/sqlite-auth`.
+- Prepare Milestone 3 next steps (cross-encoder reranking and protected upload).
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.

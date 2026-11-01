@@ -301,3 +301,74 @@ are different quantities with different scales; they are never compared against 
   long-lived `RetrievalService`, but the current API does not retain such a service or expose a refresh
   operation. Consider an application-scoped service with explicit shutdown and refresh behavior if
   the per-request Qdrant scan becomes costly. The offline CLI remains separate from the API process.
+
+## SQLite Authentication and Role-Gated API (Task 4)
+
+### Account storage and schema coexistence
+
+User accounts are persisted in SQLite at the configured `SQLITE_PATH` (`data/metadata.sqlite3` by default)
+under a dedicated table:
+```sql
+CREATE TABLE IF NOT EXISTS users (
+    username TEXT PRIMARY KEY,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('student', 'admin')),
+    created_at TEXT NOT NULL
+);
+```
+- **Coexistence**: The `users` table shares the database with `index_metadata` and `document_manifests`
+  without schema collisions. `UserStore` and `ManifestStore` manage their respective tables
+  independently with foreign keys enabled and WAL mode.
+- **Uniqueness and normalization**: Usernames are normalized to lowercase (`casefold()`) and validated
+  against `^[a-zA-Z0-9_.-]{1,100}$` before insertion, preventing duplicate casing attacks and
+  ambiguous identities.
+
+### Password hashing with Argon2id
+
+- **Library selection**: We selected `argon2-cffi` (25.1.0, CFFI bindings 26.1.0), the standard and
+  officially maintained Python binding to the reference Argon2 implementation.
+- **Algorithm**: Memory-hard Argon2id (`Type.ID`) with default parameters (time cost 3, memory cost
+  65536 KiB, parallelism 4, hash length 32). This provides high resistance to GPU/ASIC-based brute-force
+  attacks while executing in ~30 ms on host hardware.
+- **Zero plaintext leakage**: Plaintext passwords are never logged, persisted, or returned in any API
+  response. Variable references to plaintext passwords are deleted immediately after hashing.
+
+### JWT issuance, validation, and secret handling
+
+- **Library selection**: Standard `pyjwt` (2.15.1) using HMAC-SHA256 (`HS256`).
+- **Secret configuration**: `JWT_SECRET` is strictly read from `.env` or process environment. The
+  application provides zero default or fallback development secrets in source code (`jwt_secret: str | None = None`).
+  Blank or whitespace-only values in `.env` are normalized to `None`.
+- **Actionable server error without credential leakage**: If `JWT_SECRET` is not set on the server,
+  any attempt to authenticate via `/auth/login` or decode tokens returns HTTP 500 with the actionable
+  message `"JWT secret is not configured on the server. Set JWT_SECRET in environment or .env."`. The
+  server never leaks environment contents or attempts insecure unsigned operations.
+- **Expiring access tokens**: Tokens carry standard claims `sub` (username), `role` (`student` or `admin`),
+  `iat` (issued-at timestamp), and `exp` (expiration timestamp, default 60 minutes).
+- **Bearer token response**: The login route returns `TokenResponse` containing `access_token`,
+  `token_type="bearer"`, `role`, and `expires_in`. No passwords or internal hashes are returned.
+
+### Role hierarchy and route protection
+
+- **Supported roles**: Only `student` and `admin` roles are supported. Arbitrary roles (e.g. `faculty`,
+  `guest`, `root`) are rejected at schema validation and SQLite CHECK constraint levels.
+- **Caller-provided role rejection**: The API never trusts a caller-supplied role from request bodies
+  or query parameters. The authenticated user context is derived exclusively from the verified JWT
+  signature and confirmed against the stored user record in SQLite.
+- **Public endpoints**: `GET /health` and `GET /subjects` remain public and require no authentication.
+- **Protected `/ask` endpoint**: `POST /ask` requires a valid Bearer token for a user with role `student`
+  or `admin`. Missing credentials, expired tokens, invalid signatures, or non-existent user accounts
+  return HTTP 401 Unauthorized with `WWW-Authenticate: Bearer`.
+- **Role gating dependency**: A reusable `require_admin` dependency is provided and verified. When a
+  student attempts to access an admin-protected route, the API returns HTTP 403 Forbidden with
+  `"Insufficient permissions for role 'student'. Requires one of: admin."`.
+- **Absence of HTTP ingestion**: `POST /ingest` remains strictly absent (HTTP 404). Ingestion remains
+  CLI-only until admin authentication is fully integrated into the document upload workflow.
+
+### Account provisioning strictly via local CLI
+
+- **No public registration**: The public API does not expose any user registration or sign-up endpoint.
+- **CLI management**: User accounts are provisioned via `academic-auth` (`python -m app.auth.cli`)
+  with commands `create-user` (requiring `--username` and `--role`, with non-echoing password prompt
+  via `getpass` when omitted) and `list-users` (displaying usernames, roles, and timestamps; never
+  displaying password hashes). Passwords must be at least 8 characters long.
