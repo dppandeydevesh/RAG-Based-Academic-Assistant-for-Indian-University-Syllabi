@@ -1,67 +1,79 @@
-# Next milestone plan — present before implementation
+# Remaining core milestones — plan presented 1 November 2026
 
-The ingestion checkpoint ends here. This plan is the review boundary requested in
-the brief; the items below are not implemented in this checkpoint.
+This plan follows the completed and locally reviewed ingestion, indexing, hybrid
+retrieval, grounded generation, and SQLite authentication milestones. The user
+confirmed that all modules will be implemented locally with Antigravity handling
+bounded tasks and Codex independently reviewing the result. Work remains on local
+feature branches until publication is explicitly requested.
 
-The team is splitting implementation across contributors and reviewing/merging
-GitHub PRs. On 1 November the user confirmed that we will implement all modules
-locally, use Antigravity for bounded work with Codex review, and prepare role-based
-handoffs for teammates. The checkout is connected to the shared
-remote and based on its latest fetched `main`. Submit the foundation/ingestion PR
-only when the user requests publication. The 25 October target below has elapsed;
-as of 1 November this remains the next core milestone. The plan was presented
-before continuing implementation.
+The 30 November 2026 deadline is fixed. Prioritize the MUST product path and
+evaluation deliverables; do not start PYQ analytics or practice generation until
+the required application flows and evaluation are implemented and verified.
 
-## Next core milestone (original target: 25 October): indexing and a basic source-grounded ask path
+## Task 5 — Admin-only document ingestion API
 
-1. Define small `EmbeddingClient`, `VectorStore`, and `LLMClient` interfaces. Verify
-   the current Gemini SDK/model availability before choosing concrete model IDs.
-2. Implement Gemini embeddings, batched requests, disk cache, backoff for retryable
-   provider failures, clear missing-key errors, and BGE via an optional dependency.
-   Version/cache by provider/model/task type/text; avoid re-embedding unchanged text.
-3. Persist chunks in Qdrant local and document manifests in SQLite. Prove repeated
-   indexing is idempotent and replacing a document removes obsolete chunks.
-4. Add dense retrieval with subject/unit/year filters. Preserve exact source
-   snippets and page kinds. Start a small source-labelled retrieval fixture.
-5. Implement structured Gemini generation with validated cited chunk IDs, the exact
-   refusal string, and a configurable evidence gate. Refuse when context is empty,
-   insufficient, or returned citations cannot be verified.
-6. Expose `POST /ask` and `GET /subjects` locally. Add tests for retrieval ordering,
-   filters, supported citations, empty/irrelevant evidence, and provider failures.
-   Do not enable public HTTP ingestion until admin auth is ready.
+Implement `POST /ingest` only behind the existing `require_admin` dependency.
+Accept a PDF or DOCX plus validated `DocumentTags`, enforce configured upload and
+document limits while streaming, use a safe temporary path and the original
+basename only as display provenance, then call the existing ingestion and indexing
+pipelines. Do not introduce a second ingestion implementation or a separate
+backend. Preserve exact page/unit/source provenance and reuse embedding cache and
+idempotent replacement behavior.
 
-Acceptance: one authorized/synthetic document can be ingested and indexed, a
-supported question returns an answer with a verifiable file/unit/page/snippet,
-and an unsupported question returns the exact refusal. Re-indexing does not
-duplicate chunks or make repeat embedding requests. Distinguish mocked contract
-tests from an actual Gemini call in the status report.
+Cover successful indexing and replacement, repeated upload, invalid tags/type,
+malformed or empty documents, oversize uploads, missing provider credentials,
+unauthenticated and student requests, and cleanup of temporary files and local
+resources. Use fake providers for deterministic offline tests; do not claim live
+Gemini behavior. Keep raw uploads, cache data, vectors, and databases ignored.
 
-## By 8 November: core application
+Acceptance: only an authenticated admin can upload; a student receives 403 and
+missing/invalid authentication receives 401; valid content is indexed locally
+with its submitted tags and verified provenance; invalid content fails with an
+actionable response and does not leave a raw upload behind.
 
-Add BM25, reciprocal rank fusion, optional explainable rerank, and ranking tests.
-Implement SQLite users, secure password hashing, JWT validation and student/admin
-roles. Only then expose protected `POST /ingest`. Connect React chat, filters,
-expandable source snippets, sign-in, and faculty upload/tagging with clear errors.
+## Task 6 — Student chat and faculty upload frontend
 
-## By 18 November: evaluation first, then optional features
+Use the existing React/Vite scaffold and the one FastAPI backend. Add sign-in,
+student chat with configured subject/unit filters, expandable source citations,
+and an admin-only upload/tagging screen. Send the bearer token to protected routes,
+handle expired/invalid credentials and API errors clearly, and keep credentials out
+of source control. No separate Node API or unverified source links.
 
-Implement test-set validation and material-grounded drafts (20 per subject for
-human review); complete at least 100 reviewed questions including at least 15
-out-of-scope items. Implement the documented judges, retrieval/citation/refusal
-metrics, and all requested experiment configurations. `make eval` must regenerate
-measured CSVs and summaries. Only after MUST acceptance add PYQ charts and grounded
-practice/revision generation.
+Acceptance: frontend production build succeeds; API contracts match the backend;
+the main student and admin flows have a locally reproducible smoke test.
 
-## By 25–30 November: reproducibility and defence
+## Task 7 — Reranking and evaluation harness
 
-Finalize held-out experiments and failure analysis, prepare the local offline
-fallback demo with clearly labelled source-extractive behavior, fix demo bugs,
-and prepare setup, architecture figures, result tables, and viva/demo scripts.
-Deployment is optional until authorized; local reproducibility comes first.
+Implement the planned explainable optional reranker and tests, then build the
+evaluation structure: JSONL test-set template and validator, material-grounded
+draft-question workflow for human review, documented LLM-as-judge prompts, metric
+scripts, experiment configurations, CSV outputs, and summaries. Include the
+required baseline, chunk-size, embedding, dense/BM25/hybrid, and reranker
+comparisons. `make eval` must fail clearly until valid reviewed inputs and
+credentials are available; never emit fabricated metrics. A real 100+ question
+set, 15+ out-of-scope questions, reviewed drafts, and provider-based results remain
+dependent on authorized source material and human review.
 
-## Inputs the team should prepare
+Acceptance: deterministic unit tests validate schema, retrieval/citation/refusal
+metrics, experiment wiring, and result generation from fixtures; live evaluation
+claims are reported only after actual runs on reviewed material.
 
-Choose the three or four subjects; supply authorized syllabus/notes/manual/PYQ
-files with unit/year tags; provide Gemini credentials through local `.env` when
-provider integration begins; and nominate reviewers for the question set. These
-inputs are not blockers for completing the current synthetic ingestion checkpoint.
+## Task 8 — Reproducible demo and defence materials
+
+Update setup (under ten commands), architecture/data-flow diagram, demo script,
+offline fallback behavior, limitations, result tables, and viva notes based on
+verified implementation. Run the full backend/frontend checks and local end-to-end
+smoke tests. Deployment remains optional and requires separate authorization.
+
+## Deferred until MUST acceptance
+
+PYQ charts/analytics and grounded practice/revision generation are SHOULD features.
+Hinglish support is COULD. Start these only after the application flows, evaluation
+harness, and required human-reviewed evaluation are complete.
+
+## Inputs still needed for final evidence
+
+The team must choose three or four faculty-approved subjects, provide authorized
+syllabus/notes/manual/PYQ files with tags, add Gemini credentials through local
+`.env` if provider-backed evaluation is required, and nominate reviewers for the
+draft and final question sets. Until then, report only synthetic/offline checks.
