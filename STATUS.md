@@ -100,15 +100,25 @@ Last updated: 1 November 2026 (Asia/Kolkata).
   - Independent Codex review fixed SQLite thread-context handling for async multipart parsing and made index-pipeline partial setup cleanup exception-safe.
   - Verification after review fixes: `make test`: **199 passed**, 1 deselected; `make test-ocr`: **1 passed**, 199 deselected; `make lint` and `git diff --check`: passed.
   - Task 5 implementation report written to `docs/antigravity-task-5-report.md`.
+- Implemented Task 6 (student and faculty/admin frontend):
+  - Configured Vite development proxy in `frontend/vite.config.js` routing same-origin paths (`/auth`, `/login`, `/subjects`, `/ask`, `/ingest`) to `http://127.0.0.1:8000` (configurable via `BACKEND_URL` / `VITE_BACKEND_URL`).
+  - Implemented typed API client (`frontend/src/api.js`) and `ApiError` class with FastAPI error detail extraction, covering public `/subjects`, `/auth/login`, and protected `/ask` and `/ingest`.
+  - Implemented session storage manager (`frontend/src/session.js`) storing JWT access tokens in `sessionStorage` only, never persisting passwords, and clearing on logout or HTTP 401.
+  - Implemented student query interface (`frontend/src/components/StudentQueryView.jsx`): query input, optional subject and unit filters, verbatim answer rendering, exact refusal notice `Not found in the provided sources` without ungrounded additions, and verified citation accordion (`frontend/src/components/CitationList.jsx`) explicitly distinguishing `pdf_page` (physical PDF) from `docx_logical` (DOCX logical section break). Never synthesizes links or fake page numbers.
+  - Implemented faculty/admin ingestion interface (`frontend/src/components/AdminUploadView.jsx`): restricted strictly to `admin` role (never rendered for students), file picker (`.pdf`, `.docx`), subject, document type (`notes`, `syllabus`, `pyq`, `manual`), optional unit and year, outcome card with status badge, chunk counts, warnings, and sanitized filename (no internal server paths displayed).
+  - Added 12 deterministic unit tests in `frontend/test/api.test.js` using Node's built-in `node --test` runner without adding new dependencies; added `npm test` script.
+  - Updated `frontend/README.md` with architecture documentation and a 6-step local synthetic smoke-test guide.
+  - Verification: `npm test` in frontend: **12 passed, 0 failed** in 36ms; `make frontend-build`: passed (23 modules); backend `make test`: **199 passed**, 1 deselected; `make test-ocr`: **1 passed**; `make lint` and `git diff --check`: passed.
+  - Task 6 implementation report written to `docs/antigravity-task-6-report.md`.
 
 ## In progress
 
-- Task 5 review is complete on local branch `codex/admin-ingest`; review corrections are committed locally as `6f8fc6c`. Nothing has been pushed.
+- Task 6 is implemented on local branch `codex/frontend` at base commit `4f3a6a2`; stopping for independent Codex review.
 
 ## Blocked / not verified
 
 - Rechecked GitHub access on 1 November: the connector reports `push=false`; local `gh` is signed in as `PrakharD2309` with `viewerPermission=READ`. Publication requires collaborator write access or authentication as an authorized account. No branch push, PR creation, or merge has been performed.
-- Cross-encoder reranking, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
+- Cross-encoder reranking, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
 - Evidence threshold (`0.35`) is an uncalibrated provisional nonzero default; score >= 0 is not enough evidence by itself to justify generation. Only real authorized university materials and reviewed evaluation questions can calibrate it; tests assert gating behavior, not semantic quality.
 - The API currently creates a generation/retrieval service per `/ask` request; the BM25 factory therefore scrolls Qdrant and rebuilds the in-memory index per request. `refresh_bm25()` applies to long-lived retrieval-service instances, which the API does not currently retain. Corpus-size and latency measurements have not been collected; consider an application-scoped service and explicit refresh/shutdown behavior if local scans become costly.
 - DOCX pagination is logical, not verified physical pagination. OCR can misread unit labels; unresolved headings stay unassigned rather than guessed. Complex PDF layouts and mixed text/image pages require source QA.
@@ -118,5 +128,5 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 ## Next
 
-- Task 6 is the frontend sign-in, student chat/citations, and admin upload UI, following `docs/next-milestone.md`.
+- Independent Codex review of Task 6 on local branch `codex/frontend`.
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.
