@@ -18,6 +18,8 @@ dependencies = [
   "qdrant-client>=1.13.0,<2",
   "httpx>=0.28,<1",
   "rank-bm25>=0.2.2,<0.3",
+  "argon2-cffi>=23.1.0,<26",
+  "pyjwt>=2.8.0,<3",
 ]
 
 [dependency-groups]
@@ -26,6 +28,7 @@ dev = ["pytest>=8,<10", "httpx>=0.28,<1", "ruff>=0.12,<1"]
 [project.scripts]
 academic-ingest = "app.ingestion.cli:main"
 academic-index = "app.retrieval.cli:main"
+academic-auth = "app.auth.cli:main"
 
 [project.optional-dependencies]
 bge = [
