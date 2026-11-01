@@ -58,4 +58,5 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 ## Next
 
 - Prepare Task 2 handoff for Antigravity: dense retrieval with subject/unit filters and structured generation/refusal, then independently review it.
+- Task 1 independent review fixes are committed as `74c0f5c`. Task 2's bounded scope is recorded in `docs/antigravity-task-2.md`; implementation begins from that reviewed checkpoint.
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.
