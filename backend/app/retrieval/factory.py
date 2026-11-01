@@ -1,14 +1,19 @@
 """Factory functions to instantiate retrieval components from application Settings."""
 
+import logging
+
 from app.config import Settings
-from app.retrieval.base import EmbeddingClient
+from app.retrieval.base import EmbeddingClient, VectorStore
 from app.retrieval.bge import BGEEmbeddingClient
+from app.retrieval.bm25 import BM25Retriever
 from app.retrieval.cache import CachedEmbeddingClient, EmbeddingCache
 from app.retrieval.fake import FakeEmbeddingClient
 from app.retrieval.gemini import GeminiEmbeddingClient
 from app.retrieval.manifest import ManifestStore
 from app.retrieval.qdrant import QdrantVectorStore
 from app.retrieval.service import RetrievalService
+
+logger = logging.getLogger(__name__)
 
 
 def create_embedding_client(
@@ -73,19 +78,47 @@ def create_manifest_store(settings: Settings | None = None) -> ManifestStore:
     return ManifestStore(settings.sqlite_path)
 
 
+def create_bm25_retriever(
+    settings: Settings | None = None,
+    *,
+    vector_store: VectorStore | None = None,
+) -> BM25Retriever:
+    """Instantiate a BM25 retriever populated with chunks from local storage."""
+    settings = settings or Settings()
+    store = vector_store or create_vector_store(settings)
+    try:
+        chunks = store.scroll_chunks()
+    except Exception as exc:
+        logger.warning("Could not pre-load chunks for BM25 retriever from vector store: %s", exc)
+        chunks = []
+    return BM25Retriever(
+        chunks=chunks,
+        k1=settings.bm25_k1,
+        b=settings.bm25_b,
+    )
+
+
 def create_retrieval_service(
     settings: Settings | None = None,
     *,
     embedding_client: EmbeddingClient | None = None,
     vector_store: QdrantVectorStore | None = None,
+    bm25_retriever: BM25Retriever | None = None,
 ) -> RetrievalService:
-    """Create a configured retrieval service instance."""
+    """Create a configured hybrid retrieval service instance."""
     settings = settings or Settings()
     client = embedding_client or create_embedding_client(settings)
     store = vector_store or create_vector_store(settings)
+    bm25 = (
+        bm25_retriever
+        if bm25_retriever is not None
+        else create_bm25_retriever(settings, vector_store=store)
+    )
     return RetrievalService(
         embedding_client=client,
         vector_store=store,
+        bm25_retriever=bm25,
         default_top_k=settings.retrieval_top_k,
         score_threshold=settings.retrieval_score_threshold,
+        rrf_k=settings.retrieval_rrf_k,
     )

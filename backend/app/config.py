@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     qdrant_collection: str = "academic_chunks"
     sqlite_path: Path = ROOT / "data/metadata.sqlite3"
     retrieval_top_k: int = Field(default=5, ge=1, le=50)
+    retrieval_rrf_k: int = Field(default=60, ge=1, le=1000)
+    bm25_k1: float = Field(default=1.5, ge=0.1, le=10.0)
+    bm25_b: float = Field(default=0.75, ge=0.0, le=1.0)
     # Uncalibrated provisional evidence threshold; score >= 0 is not enough evidence.
     # Only real reviewed evaluation can calibrate this; tests assert gating behavior.
     retrieval_score_threshold: float = Field(
