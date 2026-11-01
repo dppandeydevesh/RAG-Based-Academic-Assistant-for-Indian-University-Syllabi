@@ -84,3 +84,48 @@ items and at least 15 out-of-scope questions. Keep calibration and held-out spli
 separate. Do not tune refusal thresholds on final evaluation results. Missing
 credentials/models/corpus must become explicit failed/skipped experiment records,
 not zero-valued or invented performance measurements.
+
+## Embeddings and local indexing (Task 1)
+
+### Provider and model identifiers
+
+Gemini embeddings use `text-embedding-004` (dimension 768) via the official
+`batchEmbedContents` REST endpoint (`v1beta`). Requests specify `taskType`:
+`RETRIEVAL_DOCUMENT` for indexed passages and `RETRIEVAL_QUERY` for search queries.
+Local embeddings use `BAAI/bge-small-en-v1.5` (dimension 384) via optional
+`sentence-transformers`. Queries are prefixed with `Represent this sentence for searching relevant passages: `
+per BAAI documentation; document passages use no prefix. For offline tests, a deterministic
+unit-normalized `FakeEmbeddingClient` allows reproducible testing without credentials.
+
+### Embedding cache and batching
+
+Embeddings are persistently cached on disk in `data/cache/embeddings` using atomic file writes
+(`.tmp` + `replace`). Cache keys are SHA-256 digests over `(provider, model, task, dimension, text)`.
+Corrupted or mismatched cache entries are discarded and recomputed. When indexing or querying,
+`CachedEmbeddingClient` checks the cache first and batches only the missing texts (default batch
+size 32) before persisting newly computed vectors.
+
+### Qdrant point IDs and payload schema
+
+Local Qdrant requires point IDs to be valid RFC 4122 UUIDs or unsigned integers. Chunk IDs are
+64-character SHA-256 strings; we map them to deterministic UUIDs using
+`uuid.uuid5(uuid.NAMESPACE_URL, f"urn:academic-chunk:{chunk_id}")`. The complete original
+`chunk_id`, `document_id`, `text`, `token_count`, and structured `ChunkMetadata` are stored in
+the point payload alongside indexed fields (`subject`, `doc_type`, `unit`, `year`, `source_file`)
+for metadata filtering.
+
+### Document replacement identity and SQLite manifests
+
+Ingestion derives `document_id` from content bytes, so updating a document changes its `document_id`.
+To avoid leaking obsolete chunks on document updates, SQLite tracks document manifests keyed by a
+stable `replacement_key = sha256(source_file, subject, doc_type, unit)`.
+- **Unchanged documents**: if `content_sha256` and `document_id` match the existing manifest,
+  indexing is skipped (`status="unchanged"`), avoiding duplicate embedding requests and vectors.
+- **Changed documents**: new chunks and vectors are upserted, SQLite updates the manifest within
+  a transaction, and any obsolete chunk IDs from the previous version are deleted from Qdrant.
+- **Index compatibility**: SQLite `index_metadata` and Qdrant collection settings record the
+  provider, model name, and dimension. Reopening an index with conflicting vector dimensions or
+  models raises `IndexIncompatibilityError`.
+- **Consistency**: Qdrant upserts occur before the SQLite transaction is finalized. A vector store
+  failure aborts before SQLite commits, preventing corruption of valid manifest state. Obsolete
+  chunks are deleted after SQLite commit.

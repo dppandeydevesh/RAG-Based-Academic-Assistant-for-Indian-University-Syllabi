@@ -27,21 +27,38 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 - Filled the incoming CodeQL workflow's empty language matrix with Python and JavaScript/TypeScript, using no-build analysis. The change is local for PR review; no GitHub CodeQL execution is claimed.
 - Added setup, architecture (Mermaid), decisions, demo outline, next-milestone plan, contribution guide, PR template, and a prepared ingestion PR description.
 - `make eval` returns exit 2 with an explicit not-implemented message; no evaluation metrics have been invented.
+- Implemented Task 1 (cached embeddings, Qdrant vector store, SQLite manifests, local indexing CLI):
+  - Typed `EmbeddingClient` and `VectorStore` interfaces in `backend/app/retrieval/base.py`.
+  - Gemini embeddings (`text-embedding-004`, 768 dims) via REST API with 3 bounded retries and exponential backoff for HTTP 429/500/503 and timeouts; secret protection.
+  - Optional local BGE embeddings (`BAAI/bge-small-en-v1.5`, 384 dims) via `sentence-transformers` with query instruction prefix.
+  - Deterministic `FakeEmbeddingClient` for offline test suites.
+  - Content-addressed disk cache (`data/cache/embeddings`) with atomic file writes and batching for cache misses.
+  - Embedded local Qdrant persistence (`data/qdrant`) with RFC 4122 UUID5 chunk ID mapping, dimension verification, and metadata filtering.
+  - SQLite document manifests (`data/metadata.sqlite3`) tracking index metadata and documents by stable `replacement_key = sha256(source_file, subject, doc_type, unit)`.
+  - Idempotent indexing: unchanged files skip embedding generation and vector upsert (`status="unchanged"`).
+  - Changed document replacement: updates SQLite manifest and removes obsolete chunks from Qdrant.
+  - Local CLI (`academic-index` / `python -m app.retrieval.cli`) supporting `index`, `search`, and `status`.
+  - `make test`: **79 passed**, 1 deselected in 0.47s.
+  - `make test-ocr`: **1 passed** on local Tesseract image PDF.
+  - `make lint`: passed (Ruff check and format verified).
+  - Synthetic end-to-end smoke check: indexed sample PDF (4 chunks), verified idempotent re-indexing skipped embedding calls, verified `--force` hit disk cache for all 4 vectors, verified filtered search by `--unit 1` returned exact matching chunks.
+  - Task 1 implementation report written to `docs/antigravity-task-1-report.md`.
 
 ## In progress
 
-- The initial ingestion checkpoint is complete. Its next milestone plan was presented on 1 November.
-- The user confirmed that we will implement all five modules locally and prepare role-based handoffs for teammates. Begin indexing/retrieval/generation next; remote publication is deferred to the user's later workflow.
+- Branch `codex/indexing-foundation` contains the completed Task 1 implementation.
+- Antigravity has stopped at the Task 1 milestone boundary. Awaiting independent review and validation by Codex before proceeding to subsequent milestones.
 
 ## Blocked / not verified
 
 - Rechecked GitHub access on 1 November: the connector reports `push=false`; local `gh` is signed in as `PrakharD2309` with `viewerPermission=READ`. Publication requires collaborator write access or authentication as an authorized account. No branch push, PR creation, or merge has been performed.
-- Embeddings, Qdrant/SQLite, BM25/RRF/reranking, Gemini generation/refusal, JWT auth, `/ask`, `/subjects`, protected `/ingest`, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
+- BM25/RRF hybrid retrieval, cross-encoder reranking, Gemini generation/refusal, JWT auth, `/ask`, `/subjects`, protected `/ingest`, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
 - DOCX pagination is logical, not verified physical pagination. OCR can misread unit labels; unresolved headings stay unassigned rather than guessed. Complex PDF layouts and mixed text/image pages require source QA.
 - Recorded test runs passed with upstream PyMuPDF SWIG and Starlette/httpx deprecation warnings. Python 3.11 and CI/Linux/CodeQL runs have not been verified in this session.
 - Real-corpus evaluation and live Gemini verification require authorized team/faculty material and credentials. Synthetic tests do not establish answer quality.
 
 ## Next
 
-- Implement cached Gemini/BGE embeddings, Qdrant indexing, hybrid retrieval, and a basic `/ask` path with validated citations/refusal, then auth/UI and the evaluation harness.
+- Codex independent review and validation of Task 1 (`docs/antigravity-task-1-report.md`).
+- After review and approval, proceed to Task 2 (dense retrieval with subject/unit filters and structured generation/refusal pipeline).
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.
