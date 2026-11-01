@@ -118,6 +118,8 @@ class GroundedGenerationService:
                         page_kind=matched.metadata.page_kind,
                         snippet=matched.text,
                         score=matched.score,
+                        dense_score=matched.dense_score,
+                        bm25_score=matched.bm25_score,
                     )
                 )
             else:

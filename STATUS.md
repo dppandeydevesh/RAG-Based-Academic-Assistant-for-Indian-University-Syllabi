@@ -63,8 +63,9 @@ Last updated: 1 November 2026 (Asia/Kolkata).
   - Added `scroll_chunks` method to `VectorStore` and `QdrantVectorStore` for retrieving stored chunks with metadata filtering.
   - Implemented 1-based Reciprocal Rank Fusion (`reciprocal_rank_fusion`) with constant $k=60$ (`retrieval_rrf_k`), deduplication within channels, and explicit deterministic tie-breaking (RRF score -> min rank -> dense score -> BM25 score -> chunk_id).
   - Integrated hybrid retrieval into `RetrievalService`: dual-channel execution, separate evidence gating (dense cosine score >= 0.35; BM25 score > 0.0), dual empty refusal guarantee, provenance preservation, and in-memory index refresh via `refresh_bm25()`.
-  - Added 26 new tests covering tokenization, BM25 ranking, metadata filtering, small corpus IDF, RRF mathematical precision, dual-channel reinforcement, tie-breaking determinism, channel deduplication, hybrid evidence gating, and end-to-end grounded generation/refusal.
-  - `make test`: **144 passed**, 1 deselected. `make test-ocr`: **1 passed**, 144 deselected. `make lint`: passed.
+  - Kept score domains explicit with nullable channel scores on `SearchResult` and `Citation`: lexical-only hits have `dense_score = None` without fabrication, dense-only hits have `bm25_score = None`, and the cosine threshold is never applied to RRF scores.
+  - Added 27 new tests covering tokenization, BM25 ranking, metadata filtering, small corpus IDF, RRF mathematical precision, dual-channel reinforcement, tie-breaking determinism, channel deduplication, hybrid evidence gating, score domain separation, and end-to-end grounded generation/refusal.
+  - `make test`: **145 passed**, 1 deselected. `make test-ocr`: **1 passed**, 145 deselected. `make lint`: passed.
   - Focused temporary local smoke check verified loopback `/ask` with supported hybrid answer/citation and exact refusal for unsupported question.
   - Task 3 implementation report written to `docs/antigravity-task-3-report.md`.
 

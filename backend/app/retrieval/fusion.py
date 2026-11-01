@@ -70,8 +70,8 @@ def reciprocal_rank_fusion(
                 candidates[cid] = {
                     "rrf_score": 0.0,
                     "best_rank": current_rank,
-                    "dense_score": -1.0,
-                    "bm25_score": 0.0,
+                    "dense_score": None,
+                    "bm25_score": None,
                     "result": result,
                 }
 
@@ -80,36 +80,49 @@ def reciprocal_rank_fusion(
             if current_rank < entry["best_rank"]:
                 entry["best_rank"] = current_rank
 
-            # Record channel-specific scores if available
+            # Record channel-specific scores if available (preserving nullable representation)
             if result.dense_score is not None:
-                entry["dense_score"] = max(entry["dense_score"], result.dense_score)
+                entry["dense_score"] = (
+                    max(entry["dense_score"], result.dense_score)
+                    if entry["dense_score"] is not None
+                    else result.dense_score
+                )
             if result.bm25_score is not None:
-                entry["bm25_score"] = max(entry["bm25_score"], result.bm25_score)
+                entry["bm25_score"] = (
+                    max(entry["bm25_score"], result.bm25_score)
+                    if entry["bm25_score"] is not None
+                    else result.bm25_score
+                )
 
             current_rank += 1
 
     if not candidates:
         return []
 
-    # 2. Sort candidates with explicit tie-breaking
+    # 2. Sort candidates with explicit tie-breaking:
+    # 1. RRF score descending
+    # 2. Minimum 1-based rank across channels ascending
+    # 3. Dense score presence (candidates with dense score rank before lexical-only)
+    #    and dense score descending
+    # 4. BM25 score presence and BM25 score descending
+    # 5. Chunk ID ascending (lexicographical string comparison)
     sorted_entries = sorted(
         candidates.values(),
         key=lambda e: (
             -e["rrf_score"],
             e["best_rank"],
-            -e["dense_score"],
-            -e["bm25_score"],
+            e["dense_score"] is None,
+            -e["dense_score"] if e["dense_score"] is not None else 0.0,
+            e["bm25_score"] is None,
+            -e["bm25_score"] if e["bm25_score"] is not None else 0.0,
             e["result"].chunk_id,
         ),
     )
 
-    # 3. Construct fused SearchResult objects
+    # 3. Construct fused SearchResult objects with explicit nullable channel scores
     fused: list[SearchResult] = []
     for entry in sorted_entries:
         base = entry["result"]
-        dense_s = entry["dense_score"] if entry["dense_score"] != -1.0 else None
-        bm25_s = entry["bm25_score"] if entry["bm25_score"] != 0.0 else None
-
         fused.append(
             SearchResult(
                 chunk_id=base.chunk_id,
@@ -117,8 +130,8 @@ def reciprocal_rank_fusion(
                 score=float(entry["rrf_score"]),
                 text=base.text,
                 metadata=base.metadata,
-                dense_score=dense_s,
-                bm25_score=bm25_s,
+                dense_score=entry["dense_score"],
+                bm25_score=entry["bm25_score"],
             )
         )
 

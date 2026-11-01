@@ -251,8 +251,9 @@ where $r_m(c) \in \{1, 2, \dots\}$ is the 1-based rank of chunk $c$ in channel $
 Tie-breaking across fused candidates is strictly deterministic and explicit:
 1. `rrf_score` descending (higher fused score first)
 2. `best_rank` across channels ascending (rank 1 beats rank 2)
-3. `dense_score` descending (if present; else -1.0)
-4. `bm25_score` descending (if present; else 0.0)
+3. Dense score presence (candidates with dense evidence rank before lexical-only)
+   and `dense_score` descending
+4. BM25 score presence and `bm25_score` descending
 5. `chunk_id` ascending (lexicographical string comparison for total stability)
 
 Duplicate candidates appearing multiple times within the same channel list are deduplicated to their
@@ -262,16 +263,28 @@ best rank.
 
 Dense cosine scores (scale $[-1, 1]$) and fused RRF scores (scale $\approx [0.01, 0.033]$ for $k=60$)
 are different quantities with different scales; they are never compared against the same threshold:
-- **Dense gate**: Dense candidates must satisfy `dense_score >= effective_threshold` (uncalibrated
-  provisional default `0.35`). Weak positive similarity ($< 0.35$) is excluded as insufficient evidence.
-  A request-specified threshold can only strengthen the gate and cannot weaken the server minimum.
-- **Lexical gate**: BM25 candidates must satisfy `bm25_score > 0.0`. Chunks with zero lexical overlap
-  are excluded and never admitted as candidates.
+- **Score domains kept strictly explicit**:
+  - Dense cosine similarity $\in [-1.0, 1.0]$: qualifies only if `dense_score >= effective_threshold`
+    (uncalibrated provisional default `0.35`). Weak positive similarity below threshold is excluded.
+    A request-specified threshold can only strengthen the gate and cannot weaken the server minimum.
+  - Sparse BM25 score $\in [0.0, \infty)$: qualifies only if `bm25_score > 0.0`. Chunks with zero
+    lexical overlap are excluded and never admitted as candidates.
+  - Fused RRF score $\in (0, \frac{2}{k+1}]$: rank-derived score. The cosine threshold is never
+    applied to RRF scores.
+- **Explicit nullable channel scores without fabrication**:
+  - `SearchResult` and `Citation` carry explicit nullable fields: `dense_score: float | None = None`
+    and `bm25_score: float | None = None`.
+  - For lexical-only hits, `dense_score` is strictly `None`; we never fabricate or invent a
+    pseudo-cosine score (such as 0.0, -1.0, or RRF-scaled values).
+  - For dense-only hits, `bm25_score` is strictly `None`.
+  - For dual-channel hits, both `dense_score` and `bm25_score` are recorded alongside the fused `score`.
+- **Public citation contract**:
+  - Citations in `AskResponse` expose `score`, `dense_score`, and `bm25_score`, ensuring callers can
+    distinguish fused rank scores from individual channel evidence.
 - **Dual empty refusal**: If both channels produce zero candidates above their respective gates,
   `RetrievalService.retrieve()` returns `[]`, triggering immediate refusal with
   `Not found in the provided sources` without invoking the LLM.
 - **Provenance preservation**: Exact stored chunk text, document ID, and metadata are preserved.
-  `SearchResult` additionally carries `dense_score` and `bm25_score` alongside fused `score`.
 - **Symmetric filtering**: Metadata filters (`subject`, `doc_type`, `unit`, `year`, `source_file`)
   are applied to both channels before candidate evaluation.
 

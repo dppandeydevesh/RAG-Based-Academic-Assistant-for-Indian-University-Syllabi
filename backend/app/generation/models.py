@@ -15,7 +15,14 @@ class RawAnswer(BaseModel):
 
 
 class Citation(BaseModel):
-    """Validated source citation resolved from stored chunk metadata."""
+    """Validated source citation resolved from stored chunk metadata.
+
+    Score representations preserve explicit channel domains:
+    - score: primary ranking score (fused RRF score in hybrid mode, or cosine in dense mode).
+    - dense_score: cosine similarity score in [-1, 1] if retrieved by dense vector search;
+      None for lexical-only hits (never fabricated).
+    - bm25_score: BM25 score (> 0.0) if retrieved by lexical search; None for dense-only hits.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -26,6 +33,8 @@ class Citation(BaseModel):
     page_kind: str
     snippet: str
     score: float | None = None
+    dense_score: float | None = None
+    bm25_score: float | None = None
 
 
 class AskResponse(BaseModel):

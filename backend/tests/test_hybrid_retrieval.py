@@ -195,6 +195,63 @@ def test_hybrid_admits_lexical_match_when_dense_score_is_subthreshold():
     assert results[0].chunk_id == "c1"
     assert results[0].bm25_score is not None
     assert results[0].bm25_score > 0.0
+    # Crucial domain assertion: dense score is strictly None, never fabricated
+    assert results[0].dense_score is None
+
+
+def test_cosine_threshold_not_applied_to_rrf_and_no_fabrication_for_lexical():
+    """Verify explicit score domains:
+
+    1. Dense cosine threshold (0.35) is NOT applied to RRF scores (which are ~0.016).
+    2. Lexical-only candidates qualify via BM25 score > 0 with dense_score=None.
+    3. Citations carry nullable channel scores without fabrication.
+    """
+    c_lex = _make_chunk("c_lex", "Specialized acronym DBMS normalization BCNF.")
+    bm25 = BM25Retriever([c_lex])
+
+    mock_client = MagicMock()
+    mock_client.embed_query.return_value = [0.1, 0.2, 0.3]
+
+    # Dense channel returns zero hits above threshold
+    mock_store = MagicMock()
+    mock_store.search.return_value = []
+
+    service = RetrievalService(
+        embedding_client=mock_client,
+        vector_store=mock_store,
+        bm25_retriever=bm25,
+        score_threshold=0.35,  # Provisional dense cosine threshold
+    )
+
+    results = service.retrieve("BCNF")
+    assert len(results) == 1
+    hit = results[0]
+
+    # RRF score is ~0.01639, far below the 0.35 cosine threshold
+    assert hit.score < 0.35
+    assert hit.bm25_score is not None
+    assert hit.bm25_score > 0.0
+    # Dense score is explicitly None (never fabricated as 0.0, -1.0, or pseudo-cosine)
+    assert hit.dense_score is None
+
+    # Verify citation preservation in GroundedGenerationService
+    from app.generation.models import RawAnswer
+
+    mock_llm = MagicMock()
+    mock_llm.generate_raw_answer.return_value = RawAnswer(
+        answer="BCNF stands for Boyce-Codd Normal Form.",
+        cited_chunk_ids=["c_lex"],
+    )
+    gen_service = GroundedGenerationService(retrieval_service=service, llm_client=mock_llm)
+    resp = gen_service.answer("What is BCNF?")
+
+    assert resp.refused is False
+    assert len(resp.citations) == 1
+    cit = resp.citations[0]
+    assert cit.chunk_id == "c_lex"
+    assert cit.score == hit.score
+    assert cit.dense_score is None  # Public citation contract is explicit and non-fabricated
+    assert cit.bm25_score == hit.bm25_score
 
 
 def test_hybrid_applies_metadata_filters_to_both_channels():

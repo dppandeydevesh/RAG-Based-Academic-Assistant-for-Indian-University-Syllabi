@@ -102,7 +102,9 @@ def test_rrf_tie_breaking_is_deterministic_and_explicit():
 
     fused1 = reciprocal_rank_fusion([[res_a], [res_b]], k=60)
     assert fused1[0].chunk_id == "chunk_a"
+    assert fused1[0].dense_score == 0.8
     assert fused1[1].chunk_id == "chunk_b"
+    assert fused1[1].dense_score is None  # Strictly None for lexical-only, never fabricated
 
     # Case 2: Identical scores and channel presence; chunk_id resolves lexicographically
     res_x = _make_result("chunk_x", 0.8, dense_score=0.8)

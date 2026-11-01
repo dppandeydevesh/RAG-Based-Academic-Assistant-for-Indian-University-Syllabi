@@ -11,6 +11,7 @@ Review State: Codex independent review completed; local branch only
 - `3a4da65`: `feat(retrieval): implement BM25 candidate retriever and Qdrant chunk scrolling`
 - `42d2ce0`: `feat(retrieval): implement reciprocal-rank fusion with deterministic tie breaking`
 - `6670ef5`: `feat(retrieval): integrate hybrid retrieval and evidence gating into RetrievalService`
+- `85a5bf1`: `feat(retrieval): keep score domains explicit with nullable channel scores`
 - Documentation and status are finalized in the local branch's report commit. The report does not list its own containing commit hash; use local `HEAD`.
 
 ---
@@ -47,18 +48,19 @@ In accordance with `docs/antigravity-task-3.md`, `AGENTS.md`, and `STATUS.md`:
    - Explicit, deterministic tie-breaking order:
      1. `rrf_score` descending (higher fused score first)
      2. Minimum 1-based rank across channels ascending (rank 1 beats rank 2)
-     3. `dense_score` descending (if present; else -1.0)
-     4. `bm25_score` descending (if present; else 0.0)
+     3. Dense score presence (candidates with dense evidence rank before lexical-only) and `dense_score` descending
+     4. BM25 score presence and `bm25_score` descending
      5. `chunk_id` ascending (lexicographical string comparison)
-   - Populates both `dense_score` and `bm25_score` on the fused `SearchResult` alongside the fused `score`.
+   - Populates nullable `dense_score` and `bm25_score` on the fused `SearchResult` alongside `score`; never fabricates a dense score for lexical-only hits.
 
-5. **Hybrid Retrieval Service & Evidence Gating (`backend/app/retrieval/service.py`)**:
+5. **Hybrid Retrieval Service & Evidence Gating (`backend/app/retrieval/service.py`, `backend/app/generation/models.py`)**:
    - `RetrievalService` executes both dense retrieval and sparse BM25 retrieval when `bm25_retriever` is attached (or falls back to dense-only if `bm25_retriever is None` for complete backwards compatibility).
    - Preserves independent evidence gates across channels:
      - Dense channel applies `dense_score >= effective_threshold` (uncalibrated provisional default `0.35`). Weak positive similarity below threshold is gated out.
      - BM25 channel applies `bm25_score > 0.0`. Chunks with zero lexical overlap are gated out.
      - If neither channel produces candidates above their respective gates, returns `[]`, triggering immediate refusal with `Not found in the provided sources`.
-     - Dense cosine scores and fused RRF scores are kept on their separate scales and never compared against the same threshold.
+     - Dense cosine scores (scale $[-1, 1]$) and fused RRF scores (scale $\approx [0.016, 0.033]$ for $k=60$) are kept on their separate scales; the cosine threshold is never applied to RRF scores.
+   - Public citation contract: `Citation` exposes explicit nullable `dense_score: float | None` and `bm25_score: float | None` alongside `score`, keeping the citation contract honest and transparent without fabricating pseudo-cosine scores.
    - Provides `refresh_bm25() -> int` to reload indexed chunks from the vector store into the in-memory BM25 retriever.
 
 6. **Configuration & Factory Updates (`backend/app/config.py`, `.env.example`, `backend/app/retrieval/factory.py`)**:
@@ -83,7 +85,7 @@ rootdir: /Users/dppandeydevesh/Documents/ChatGPT/RAG-Based Academic Assistant fo
 configfile: pyproject.toml
 testpaths: backend/tests
 plugins: anyio-4.15.1
-collected 145 items / 1 deselected / 144 selected
+collected 146 items / 1 deselected / 145 selected
 
 backend/tests/test_api.py ............                                   [  8%]
 backend/tests/test_bm25.py ..........                                    [ 15%]
@@ -91,19 +93,19 @@ backend/tests/test_chunking.py ..................                        [ 27%]
 backend/tests/test_embedding_cache.py .......                            [ 32%]
 backend/tests/test_embedding_providers.py ............                   [ 40%]
 backend/tests/test_extraction.py ..................                      [ 53%]
-backend/tests/test_fusion.py ........                                    [ 59%]
-backend/tests/test_generation.py ...............                         [ 69%]
+backend/tests/test_fusion.py ........                                    [ 58%]
+backend/tests/test_generation.py ...............                         [ 68%]
 backend/tests/test_health.py ..                                          [ 70%]
-backend/tests/test_hybrid_retrieval.py .......                           [ 75%]
+backend/tests/test_hybrid_retrieval.py ........                          [ 75%]
 backend/tests/test_indexing_pipeline.py .......                          [ 80%]
 backend/tests/test_pipeline.py ..............                            [ 90%]
 backend/tests/test_retrieval_cli.py ...                                  [ 92%]
 backend/tests/test_retrieval_service.py .....                            [ 95%]
 backend/tests/test_vector_store.py ......                                [100%]
 
-================ 144 passed, 1 deselected, 6 warnings in 0.55s =================
+================ 145 passed, 1 deselected, 6 warnings in 0.49s =================
 ```
-All 118 prior tests pass unchanged. 26 new tests added covering:
+All 118 prior tests pass unchanged. 27 new tests added covering:
 - BM25 tokenization, stopword removal, case-insensitivity, and fallback on all-stopword queries.
 - BM25 empty corpus, empty query, single-document non-zero score verification, and term frequency ranking.
 - BM25 no-lexical-overlap returning empty list (zero score).
@@ -111,13 +113,14 @@ All 118 prior tests pass unchanged. 26 new tests added covering:
 - Qdrant `scroll_chunks` pagination, filtering by subject, unit, and limit.
 - RRF formula mathematical verification (1-based ranks with exact expected values for $k=60$).
 - RRF dual-channel reinforcement (items in both channels beating items in single channel).
-- RRF deterministic tie-breaking (equal RRF score resolved by min_rank, then dense_score, then bm25_score, then chunk_id).
+- RRF deterministic tie-breaking (equal RRF score resolved by min_rank, then dense score presence/value, then BM25 score presence/value, then chunk_id).
 - RRF channel deduplication and custom channel weights.
 - RRF exact chunk text and metadata provenance preservation.
 - Hybrid retrieval combining dense and BM25 candidates.
 - Evidence gating: weak dense (< 0.35) and zero lexical overlap returning empty candidates.
-- Gating: admitting strong dense alone (>= 0.35) when lexical overlap is zero.
-- Gating: admitting positive lexical match (> 0) when dense score is subthreshold (< 0.35).
+- Gating: admitting strong dense alone (>= 0.35) when lexical overlap is zero, with `bm25_score=None`.
+- Gating: admitting positive lexical match (> 0) when dense score is subthreshold (< 0.35), with `dense_score=None` strictly un-fabricated.
+- Proving dense cosine threshold (0.35) is not applied to RRF scores (~0.016), and citations preserve nullable channel scores.
 - Applying metadata filters to both channels.
 - End-to-end grounded generation with hybrid retrieval: supported question answers with citation; unsupported question returns exact refusal string `Not found in the provided sources`.
 - In-memory index refresh via `refresh_bm25()`.
