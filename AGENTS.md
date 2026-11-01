@@ -4,7 +4,7 @@
 
 Build the G62 / GLA University B.Tech major project, **RAG-Based Academic Assistant for Indian University Syllabi**, for the 30 November 2026 deadline. Keep the code explainable in a student viva and the knowledge base limited to three or four approved subjects. Read `STATUS.md` before work and update it after each session.
 
-The initial checkpoint is scaffold + tested ingestion + the next milestone plan. Present that plan before implementing later milestones.
+The initial checkpoint is scaffold + tested ingestion + the next milestone plan. It is complete, and the next plan was presented on 1 November 2026. Continue building locally across the remaining modules.
 
 ## Fixed stack
 
@@ -29,7 +29,8 @@ The initial checkpoint is scaffold + tested ingestion + the next milestone plan.
 - Preserve working code. Choose the simplest reasonable interpretation and record ambiguities in `docs/decisions.md`; ask only when blocked.
 - Small conventional commits on `codex/` feature branches, one feature per commit group. Do not push or deploy without authorization.
 - This is a shared GitHub project: contributors submit focused module PRs, review each other's changes, and merge accepted work into the shared default branch. Our work follows the same PR workflow.
-- Confirm our assigned module before starting later feature work. Coordinate changes to shared contracts/configuration with the relevant owners; do not implement teammates' assigned features by assumption.
+- The user has confirmed responsibility for implementing all five modules locally. Organize focused module commits and handoff notes so teammates can test, understand, and submit their respective PRs later. Record actual authorship, validation, and reviews accurately; do not invent contributions or reviews.
+- Coordinate shared contracts/configuration through documented interfaces. Keep implementation local; the user will distribute module handoffs and manage later publication unless they explicitly request us to push.
 - Inspect the shared remote/default branch before publishing. If remote history differs from this initially empty local repository, integrate the feature onto that history; never force-push or overwrite teammates' commits.
 - Before merging a requested PR, inspect its latest diff, tests, review state, and conflicts. Merge only when authorized and the agreed checks/review are satisfied. See `CONTRIBUTING.md`.
 - Type hints and docstrings on public functions; small, readable modules with clean interfaces.

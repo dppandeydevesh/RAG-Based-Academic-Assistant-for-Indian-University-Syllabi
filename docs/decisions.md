@@ -84,4 +84,3 @@ items and at least 15 out-of-scope questions. Keep calibration and held-out spli
 separate. Do not tune refusal thresholds on final evaluation results. Missing
 credentials/models/corpus must become explicit failed/skipped experiment records,
 not zero-valued or invented performance measurements.
-

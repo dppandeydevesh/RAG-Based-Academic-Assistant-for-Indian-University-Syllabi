@@ -13,6 +13,10 @@ workflow. FastAPI currently provides liveness only; the frontend is a clearly
 labelled scaffold. Authenticated upload, retrieval, generation, and evaluation
 remain separate follow-up changes.
 
+The branch includes the shared CodeQL workflow from `main` and fills its empty
+language matrix with Python and JavaScript/TypeScript. This makes the intended
+analysis targets explicit; execution in GitHub Actions is still unverified.
+
 ## Review and handoff
 
 - Core handoff: `IngestionResult` / `Chunk` / `ChunkMetadata` in
@@ -40,4 +44,3 @@ Local evidence uses Python 3.13.9 and Tesseract 5.5.1. Tests emit upstream SWIG 
 Starlette/httpx deprecation warnings. No GitHub CI, Python 3.11 run, live Gemini
 call, or real-corpus evaluation is claimed. `make eval` intentionally exits 2
 until the actual harness is implemented.
-

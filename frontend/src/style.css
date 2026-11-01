@@ -13,4 +13,3 @@ pre { background: #eaf0eb; padding: 18px; border-radius: 8px; overflow: auto; }
 .note, footer { color: #526467; font-size: .9rem; }
 footer { margin-top: 30px; line-height: 1.6; }
 @media (max-width: 480px) { main { padding-top: 32px; } section { padding: 22px; } }
-

@@ -12,4 +12,3 @@ Generated binaries are local/ignored; the generator is committed and reviewable.
 These small files test ingestion mechanics only. They cannot establish RAG answer
 quality, retrieval performance, coverage of a real course, or final evaluation
 metrics. Real authorized material must be supplied by the team/faculty.
-

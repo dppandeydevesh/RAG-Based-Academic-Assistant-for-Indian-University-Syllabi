@@ -67,6 +67,5 @@ The [evaluation contract](eval/README.md) records the required comparisons;
 
 Use small conventional commits and keep `make test` and `make lint` green.
 All contributors use the shared [GitHub PR and review workflow](CONTRIBUTING.md).
-Confirm module assignments before starting another teammate's feature work.
+Implementation is currently local across all five modules, with documented handoffs for later team PRs.
 The hard project deadline is **30 November 2026**.
-

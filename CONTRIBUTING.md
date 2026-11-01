@@ -6,10 +6,11 @@ feedback/conflicts, and merge accepted work into the shared default branch.
 
 ## Module ownership and integration
 
-The five module boundaries are listed in `AGENTS.md`. Individual names, GitHub
-handles, and our exact assigned module have not yet been supplied. Confirm the
-assignment before starting a new module; the current local work is the requested
-repository foundation and ingestion checkpoint.
+The five module boundaries are listed in `AGENTS.md`. The user confirmed on
+1 November that they are implementing all five modules locally with this assistant,
+then distributing module handoffs to teammates for testing, understanding, and
+later PR submission. Keep actual authorship and review history accurate. Individual
+teammate handles have not been supplied, so do not invent assignments or reviews.
 
 Treat `ingestion/models.py`, configuration, API schemas, dependencies/lockfiles,
 root commands, and status as shared interfaces. Mention changes to them in the PR
@@ -58,4 +59,3 @@ Do not commit `.env`, raw faculty material, generated samples, caches, local DBs
 indices, or unreviewed results. Update `STATUS.md` with what is verified, what is
 still incomplete, and the next handoff. Keep human-reviewed evaluation material
 and synthetic fixtures clearly distinguished.
-

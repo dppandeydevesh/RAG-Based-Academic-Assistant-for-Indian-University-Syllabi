@@ -31,4 +31,3 @@ faculty-corpus questions after source review. No answer/metric is fabricated her
 Before the final demo, record the exact corpus version, model IDs, subject/unit
 filters, reviewed questions, and experiment outputs. Missing input or unfinished
 features must be disclosed instead of demonstrated with invented data.
-

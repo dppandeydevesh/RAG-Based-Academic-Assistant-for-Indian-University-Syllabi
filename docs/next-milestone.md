@@ -4,11 +4,14 @@ The ingestion checkpoint ends here. This plan is the review boundary requested i
 the brief; the items below are not implemented in this checkpoint.
 
 The team is splitting implementation across contributors and reviewing/merging
-GitHub PRs. Treat the following as the shared project roadmap; confirm which items
-belong to us before implementation. First connect to the confirmed shared remote,
-reconcile any existing history, and submit the foundation/ingestion change for review.
+GitHub PRs. On 1 November the user confirmed that we will implement all modules
+locally and prepare role-based handoffs for teammates. The checkout is connected to the shared
+remote and based on its latest fetched `main`. Submit the foundation/ingestion PR
+only when the user requests publication. The 25 October target below has elapsed;
+as of 1 November this remains the next core milestone. The plan was presented
+before continuing implementation.
 
-## By 25 October: indexing and a basic source-grounded ask path
+## Next core milestone (original target: 25 October): indexing and a basic source-grounded ask path
 
 1. Define small `EmbeddingClient`, `VectorStore`, and `LLMClient` interfaces. Verify
    the current Gemini SDK/model availability before choosing concrete model IDs.
@@ -61,4 +64,3 @@ Choose the three or four subjects; supply authorized syllabus/notes/manual/PYQ
 files with unit/year tags; provide Gemini credentials through local `.env` when
 provider integration begins; and nominate reviewers for the question set. These
 inputs are not blockers for completing the current synthetic ingestion checkpoint.
-

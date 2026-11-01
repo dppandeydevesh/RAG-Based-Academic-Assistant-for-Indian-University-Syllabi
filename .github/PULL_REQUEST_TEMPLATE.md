@@ -21,4 +21,3 @@ live-provider, and GitHub CI evidence separately. Explain skipped checks.
 - [ ] No keys, private faculty material, caches, or invented metrics are committed.
 - [ ] Relevant tests and documentation/status are updated.
 - [ ] A teammate has reviewed the latest changes before merge.
-

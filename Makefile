@@ -40,4 +40,3 @@ frontend-build:
 eval:
 	@echo "NOT IMPLEMENTED: evaluation requires the retrieval/generation milestone and reviewed questions. See eval/README.md."
 	@exit 2
-

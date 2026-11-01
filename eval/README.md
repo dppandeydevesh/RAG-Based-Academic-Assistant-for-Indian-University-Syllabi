@@ -23,4 +23,3 @@ Required later deliverables:
 Keep development and held-out evaluation questions separate. Calibrate the
 retrieval refusal threshold on the development split, not the final test split.
 Use synthetic smoke evaluation separately from actual faculty-corpus metrics.
-

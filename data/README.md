@@ -13,4 +13,3 @@ Choose three or four faculty-approved subjects in `.env`. The default names are
 provisional examples, not a claim about GLA's official syllabus. Convert DOCX to
 PDF when exact physical-page citations are required. Check OCR and unit tags
 manually before accepting any source into the final knowledge base.
-

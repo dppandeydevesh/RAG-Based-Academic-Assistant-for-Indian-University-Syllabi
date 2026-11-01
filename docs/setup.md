@@ -101,4 +101,3 @@ Embedding caching will be a separate feature in the next milestone.
 - `make lint` verifies formatting and lint. `make eval` currently exits nonzero;
   evaluation metrics, retrieval, Gemini behavior, and production deployment are
   not part of this first checkpoint.
-

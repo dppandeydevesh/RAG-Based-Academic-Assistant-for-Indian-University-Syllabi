@@ -74,4 +74,3 @@ After core acceptance, derive PYQ topic/unit counts from tagged PYQ documents an
 generate practice material only from retrieved evidence. Keep analytical counts
 and generated questions distinct, and cite supporting sources. The baseline
 comparison belongs to the evaluation/demo workflow, not normal student answers.
-
