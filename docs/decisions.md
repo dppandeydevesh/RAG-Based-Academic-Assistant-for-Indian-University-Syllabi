@@ -363,8 +363,8 @@ CREATE TABLE IF NOT EXISTS users (
 - **Role gating dependency**: A reusable `require_admin` dependency is provided and verified. When a
   student attempts to access an admin-protected route, the API returns HTTP 403 Forbidden with
   `"Insufficient permissions for role 'student'. Requires one of: admin."`.
-- **Absence of HTTP ingestion**: `POST /ingest` remains strictly absent (HTTP 404). Ingestion remains
-  CLI-only until admin authentication is fully integrated into the document upload workflow.
+- **Absence of HTTP ingestion**: In Task 4, `POST /ingest` remained strictly absent (HTTP 404).
+  Ingestion remained CLI-only until admin authentication was implemented; Task 5 exposes it behind `require_admin`.
 
 ### Account provisioning strictly via local CLI
 
@@ -375,3 +375,65 @@ CREATE TABLE IF NOT EXISTS users (
   displaying password hashes). Passwords must be at least 8 characters long.
 - **Request resource lifecycle**: The FastAPI user-store dependency closes its request-scoped SQLite
   connection in a `finally` block, including when a request raises an error.
+
+## Protected Admin Ingestion API (Task 5)
+
+### Protected route contract and role authorization
+
+- **Role gate**: `POST /ingest` is strictly protected by `require_admin`. Unauthenticated or invalid token
+  requests receive HTTP 401 Unauthorized with `WWW-Authenticate: Bearer`. Authenticated requests with
+  role `student` receive HTTP 403 Forbidden with `"Insufficient permissions for role 'student'. Requires one of: admin."`.
+- **Sole upload endpoint**: `POST /ingest` is the only ingestion route in the application. Alternative routes
+  (e.g. `/upload`, `/api/ingest`, `/admin/upload`) return HTTP 404 Not Found.
+- **Multipart form schema**: Accepts `file` (`UploadFile`), `subject` (string), `doc_type` (string),
+  optional `unit` (integer 1-99), and optional `year` (integer 1900-2200).
+- **Public endpoints untouched**: `GET /health` and `GET /subjects` remain completely public. `POST /ask`
+  remains student/admin protected.
+
+### Filename sanitization, path traversal defense, and provenance
+
+- **User filename handling**: User-supplied filenames are never used directly as filesystem paths.
+  Raw filenames with backslashes (`\`) or null bytes (`\0`) are immediately rejected with HTTP 400 Bad Request.
+- **Basename isolation**: Directory traversal components (`../`, `/`) are stripped using `os.path.basename`.
+  Empty filenames, filenames without stems, or extensions other than `.pdf` and `.docx` are rejected with HTTP 400.
+- **Safe display basename**: The sanitized basename (`f"{stem}{suffix}"`) is preserved exclusively as
+  `source_file` provenance in `IngestionResult` and chunk metadata.
+- **Isolated temporary storage**: Each upload is written to a private per-request directory created with
+  `tempfile.mkdtemp(prefix="academic_ingest_")`.
+
+### Streaming bounded copy and resource limits
+
+- **Memory safety**: The endpoint accepts `UploadFile` (not a raw `bytes` parameter) and copies content
+  to the isolated temporary file in bounded 64 KiB chunks.
+- **Size enforcement**: Total bytes are counted during the streaming loop. If total bytes exceed
+  `settings.max_file_mb * 1024 * 1024`, the loop immediately aborts and raises HTTP 413 Content Too Large
+  (or Request Entity Too Large).
+- **Empty file rejection**: Files of 0 bytes are rejected with HTTP 400 Bad Request.
+- **Guaranteed cleanup**: A `try ... finally` block guarantees that the `file.file` handle is closed and
+  the temporary directory is recursively removed (`shutil.rmtree`) upon both success and failure.
+
+### Reuse of existing pipelines and resource lifecycle
+
+- **No duplicate pipeline logic**: The endpoint calls the existing `ingest_document` from `app.ingestion.pipeline`
+  and `IndexPipeline.index_document` from `app.retrieval.indexer`.
+- **Cache reuse and idempotence**: Document content hashing, content-addressed disk cache (`data/cache/ingestion`),
+  embedding disk cache (`data/cache/embeddings`), unchanged skip (`status="unchanged"`), and obsolete chunk
+  replacement (`status="replaced"`) work identically across both CLI and HTTP entry points.
+- **Request-scoped store lifecycle**: The FastAPI dependency `get_index_pipeline` provides an `IndexPipeline`
+  with request-scoped `ManifestStore`, `QdrantVectorStore`, and `EmbeddingClient` instances, ensuring all
+  database and vector-store connections are closed in a generator `finally` block on every request.
+
+### Response model and error mapping
+
+- **Typed response (`IngestResponse`)**: Returns `status` (`indexed`, `replaced`, or `unchanged`),
+  `source_file` (display basename), `document_id` (SHA-256), `chunks_indexed`, `chunks_total`,
+  `replaced_chunks`, and `warnings`.
+- **Data safety**: The response never exposes server filesystem paths, temporary directories, raw file bytes,
+  provider credentials, or stack traces.
+- **Error mapping**:
+  - `IngestionError` (corrupted PDF, unreadable DOCX, no text found, tag conflict) -> HTTP 400 Bad Request
+  - `ValidationError` (out-of-range unit or year) -> HTTP 422 Unprocessable Entity
+  - `MissingApiKeyError` (Gemini API key unset) -> HTTP 503 Service Unavailable
+  - `RateLimitError` (upstream rate limit) -> HTTP 429 Too Many Requests
+  - `EmbeddingTimeoutError` (upstream timeout) -> HTTP 504 Gateway Timeout
+  - `EmbeddingProviderError` / `RetrievalError` -> HTTP 502 Bad Gateway

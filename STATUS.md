@@ -84,15 +84,30 @@ Last updated: 1 November 2026 (Asia/Kolkata).
   - Codex independent review closed each request-scoped SQLite connection, removed command-line password arguments, restricted JWT configuration to HS256 with a 32-byte minimum secret, and removed unverified Argon2 performance/security claims from the decisions log.
   - Codex verification after review fixes: `make test`: **174 passed**, 1 deselected. `make test-ocr`: **1 passed**, 174 deselected. `make lint` and `git diff --check`: passed.
   - Task 4 implementation report and follow-up review evidence are in `docs/antigravity-task-4-report.md`.
+- Implemented Task 5 (protected admin HTTP document ingestion endpoint):
+  - Added `python-multipart` dependency (`0.0.33`) to parse multipart form data; updated `pyproject.toml` and `uv.lock`.
+  - Added request-scoped `get_index_pipeline` dependency with guaranteed resource cleanup (`manifest_store.close()`, `vector_store.close()`, `embedding_client.close()`) in `finally`.
+  - Implemented typed `IngestResponse` model returning outcome `status`, `source_file`, `document_id`, `chunks_indexed`, `chunks_total`, `replaced_chunks`, and `warnings`.
+  - Implemented protected `POST /ingest` route in `backend/app/api/routes.py` requiring `admin` role (`require_admin`). Returns HTTP 401 for missing/invalid credentials and HTTP 403 Forbidden for students.
+  - Implemented form parameter and metadata validation: validates file extension (`.pdf`, `.docx`), validates `subject` against configured `settings.subjects`, and validates `doc_type`, optional `unit`, and optional `year` via `DocumentTags`.
+  - Filename sanitization and display provenance: stripped path traversal (`..`), directory components, backslashes, and null bytes to ensure clean display name is stored in document manifests and vector metadata.
+  - Bounded streaming copy: streamed upload in 64 KiB chunks enforcing `settings.max_file_mb` (HTTP 413 Content Too Large); rejected empty files (HTTP 400).
+  - Isolated temporary directory created per upload with guaranteed cleanup and upload handle closure in `finally`.
+  - Ingestion and indexing: invoked existing `ingest_document` and `IndexPipeline.index_document` directly, properly handling unchanged and replaced revisions.
+  - Exception mapping: mapped ingestion/validation/provider exceptions to appropriate status codes (400, 422, 503, 429, 504, 502, 500).
+  - Preserved public endpoints (`GET /health`, `GET /subjects`) and student/admin-protected endpoint (`POST /ask`).
+  - Added 23 deterministic tests in `backend/tests/test_ingest_api.py` and updated existing endpoint tests in `backend/tests/test_health.py` and `backend/tests/test_auth.py`.
+  - Verification: `make test`: **197 passed**, 1 deselected; `make test-ocr`: **1 passed**, 197 deselected; `make lint` and `git diff --check`: passed.
+  - Task 5 implementation report written to `docs/antigravity-task-5-report.md`.
 
 ## In progress
 
-- Task 4 is implemented and independently reviewed on local branch `codex/sqlite-auth`; no remote publication has occurred.
+- Task 5 is implemented on local branch `codex/admin-ingest` at base commit `4f47bed`; stopping for independent Codex review.
 
 ## Blocked / not verified
 
 - Rechecked GitHub access on 1 November: the connector reports `push=false`; local `gh` is signed in as `PrakharD2309` with `viewerPermission=READ`. Publication requires collaborator write access or authentication as an authorized account. No branch push, PR creation, or merge has been performed.
-- Cross-encoder reranking, protected `/ingest`, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
+- Cross-encoder reranking, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
 - Evidence threshold (`0.35`) is an uncalibrated provisional nonzero default; score >= 0 is not enough evidence by itself to justify generation. Only real authorized university materials and reviewed evaluation questions can calibrate it; tests assert gating behavior, not semantic quality.
 - The API currently creates a generation/retrieval service per `/ask` request; the BM25 factory therefore scrolls Qdrant and rebuilds the in-memory index per request. `refresh_bm25()` applies to long-lived retrieval-service instances, which the API does not currently retain. Corpus-size and latency measurements have not been collected; consider an application-scoped service and explicit refresh/shutdown behavior if local scans become costly.
 - DOCX pagination is logical, not verified physical pagination. OCR can misread unit labels; unresolved headings stay unassigned rather than guessed. Complex PDF layouts and mixed text/image pages require source QA.
@@ -102,6 +117,5 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 ## Next
 
-- Plan Task 5 before implementation: complete the required admin-only HTTP ingestion workflow with document validation, safe file handling, provenance-preserving ingestion/indexing, and deterministic API tests. Keep reranking, analytics, and practice generation deferred until required product flows are complete.
-- Then scope the student-facing frontend separately after confirming the API contract and module ownership.
+- Independent Codex review of Task 5 on local branch `codex/admin-ingest`.
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.
