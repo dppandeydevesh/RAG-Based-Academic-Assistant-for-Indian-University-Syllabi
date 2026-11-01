@@ -1,4 +1,4 @@
-.PHONY: setup test test-ocr lint format sample ingest-sample run frontend-install frontend-dev frontend-build eval
+.PHONY: setup test test-ocr lint format sample ingest-sample index-sample run frontend-install frontend-dev frontend-build eval
 
 PYTHON := .venv/bin/python
 
@@ -24,6 +24,9 @@ sample:
 
 ingest-sample: sample
 	$(PYTHON) -m app.ingestion.cli data/sample/generated/synthetic_dbms.pdf --subject "Database Management Systems" --doc-type notes --year 2026 --output data/processed/sample.json
+
+index-sample: ingest-sample
+	$(PYTHON) -m app.retrieval.cli index data/processed/sample.json
 
 run:
 	.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload

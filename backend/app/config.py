@@ -31,6 +31,20 @@ class Settings(BaseSettings):
     max_docx_uncompressed_mb: int = Field(default=100, ge=1, le=500)
     max_docx_members: int = Field(default=2000, ge=1)
     cache_dir: Path = ROOT / "data/cache/ingestion"
+    gemini_api_key: str | None = None
+    embedding_provider: str = Field(default="gemini", pattern=r"^(gemini|bge|fake)$")
+    gemini_embedding_model: str = "text-embedding-004"
+    gemini_embedding_dim: int = Field(default=768, ge=16, le=4096)
+    local_embedding_model: str = "BAAI/bge-small-en-v1.5"
+    local_embedding_dim: int = Field(default=384, ge=16, le=4096)
+    embedding_cache_dir: Path = ROOT / "data/cache/embeddings"
+    embedding_batch_size: int = Field(default=32, ge=1, le=100)
+    embedding_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    embedding_max_retries: int = Field(default=3, ge=0, le=10)
+    qdrant_path: Path = ROOT / "data/qdrant"
+    qdrant_collection: str = "academic_chunks"
+    sqlite_path: Path = ROOT / "data/metadata.sqlite3"
+    retrieval_top_k: int = Field(default=5, ge=1, le=50)
 
     @field_validator("subjects")
     @classmethod
@@ -43,10 +57,10 @@ class Settings(BaseSettings):
             raise ValueError("SUBJECTS must be unique")
         return names
 
-    @field_validator("cache_dir")
+    @field_validator("cache_dir", "embedding_cache_dir", "qdrant_path", "sqlite_path")
     @classmethod
-    def resolve_cache_dir(cls, value: Path) -> Path:
-        """Resolve relative cache paths against the repository, not the shell cwd."""
+    def resolve_paths(cls, value: Path) -> Path:
+        """Resolve relative storage paths against the repository, not the shell cwd."""
         return value if value.is_absolute() else ROOT / value
 
     @model_validator(mode="after")

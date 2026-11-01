@@ -1,1 +1,56 @@
-"""Reserved for embedding, Qdrant, BM25, RRF, and optional reranking interfaces."""
+"""Retrieval package: embeddings, Qdrant vector storage, and document manifests."""
+
+from app.retrieval.base import (
+    EmbeddingClient,
+    EmbeddingTask,
+    SearchResult,
+    VectorFilter,
+    VectorStore,
+)
+from app.retrieval.bge import BGEEmbeddingClient
+from app.retrieval.cache import CachedEmbeddingClient, EmbeddingCache
+from app.retrieval.errors import (
+    EmbeddingProviderError,
+    EmbeddingTimeoutError,
+    IndexIncompatibilityError,
+    MissingApiKeyError,
+    RateLimitError,
+    RetrievalError,
+)
+from app.retrieval.factory import (
+    create_embedding_client,
+    create_manifest_store,
+    create_vector_store,
+)
+from app.retrieval.fake import FakeEmbeddingClient
+from app.retrieval.gemini import GeminiEmbeddingClient
+from app.retrieval.indexer import IndexingResult, IndexPipeline
+from app.retrieval.manifest import DocumentManifest, ManifestStore
+from app.retrieval.qdrant import QdrantVectorStore
+
+__all__ = [
+    "BGEEmbeddingClient",
+    "CachedEmbeddingClient",
+    "DocumentManifest",
+    "EmbeddingCache",
+    "EmbeddingClient",
+    "EmbeddingProviderError",
+    "EmbeddingTask",
+    "EmbeddingTimeoutError",
+    "FakeEmbeddingClient",
+    "GeminiEmbeddingClient",
+    "IndexIncompatibilityError",
+    "IndexPipeline",
+    "IndexingResult",
+    "ManifestStore",
+    "MissingApiKeyError",
+    "QdrantVectorStore",
+    "RateLimitError",
+    "RetrievalError",
+    "SearchResult",
+    "VectorFilter",
+    "VectorStore",
+    "create_embedding_client",
+    "create_manifest_store",
+    "create_vector_store",
+]

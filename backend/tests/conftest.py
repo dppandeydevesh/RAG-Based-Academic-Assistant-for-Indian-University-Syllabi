@@ -6,7 +6,8 @@ from pathlib import Path
 import pymupdf
 import pytest
 from app.config import Settings
-from app.ingestion.models import DocumentTags
+from app.ingestion.models import DocumentTags, IngestionResult
+from app.retrieval.fake import FakeEmbeddingClient
 from docx import Document
 
 
@@ -26,6 +27,12 @@ def settings(tmp_path: Path) -> Settings:
         ocr_enabled=False,
         chunk_size=32,
         chunk_overlap=8,
+        embedding_provider="fake",
+        embedding_cache_dir=tmp_path / "cache" / "embeddings",
+        qdrant_path=tmp_path / "qdrant",
+        sqlite_path=tmp_path / "metadata.sqlite3",
+        gemini_embedding_dim=64,
+        local_embedding_dim=64,
     )
 
 
@@ -65,5 +72,73 @@ def docx_factory(tmp_path: Path) -> Callable[..., Path]:
         path = tmp_path / name
         document.save(path)
         return path
+
+    return create
+
+
+@pytest.fixture
+def fake_client() -> Callable[[int], FakeEmbeddingClient]:
+    """Provide a deterministic fake embedding client factory."""
+    from app.retrieval.fake import FakeEmbeddingClient
+
+    def create(dimension: int = 64) -> FakeEmbeddingClient:
+        return FakeEmbeddingClient(dimension=dimension)
+
+    return create
+
+
+@pytest.fixture
+def make_ingestion_result(tags: DocumentTags) -> Callable[..., IngestionResult]:
+    """Helper to synthesize IngestionResult instances with arbitrary chunks."""
+    import hashlib
+
+    from app.ingestion.models import Chunk, ChunkMetadata, IngestionResult, SourcePage
+
+    def create(
+        texts: list[str],
+        source_file: str = "notes.pdf",
+        unit: int = 1,
+        page: int = 1,
+        doc_type: str = "notes",
+        subject: str = "Database Management Systems",
+    ) -> IngestionResult:
+        content_hash = hashlib.sha256("".join(texts).encode("utf-8")).hexdigest()
+        doc_id = hashlib.sha256(f"{source_file}:{content_hash}".encode()).hexdigest()
+        chunks: list[Chunk] = []
+        for idx, text in enumerate(texts):
+            meta = ChunkMetadata(
+                subject=subject,
+                doc_type=doc_type,
+                unit=unit,
+                year=2026,
+                source_file=source_file,
+                page=page,
+                page_kind="pdf_page",
+                extraction="native",
+                topic=None,
+            )
+            cid = hashlib.sha256(f"{doc_id}:{idx}:{text}".encode()).hexdigest()
+            chunks.append(
+                Chunk(
+                    id=cid,
+                    document_id=doc_id,
+                    text=text,
+                    token_count=len(text.split()),
+                    metadata=meta,
+                )
+            )
+        pages = [
+            SourcePage(page=page, text="\n".join(texts), page_kind="pdf_page", extraction="native")
+        ]
+        return IngestionResult(
+            pipeline_version="1.0.1",
+            document_id=doc_id,
+            content_sha256=content_hash,
+            source_file=source_file,
+            pages=pages,
+            chunks=chunks,
+            warnings=[],
+            cache_hit=False,
+        )
 
     return create
