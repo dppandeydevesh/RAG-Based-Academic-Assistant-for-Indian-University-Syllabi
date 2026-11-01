@@ -3,7 +3,8 @@
 from unittest.mock import MagicMock
 
 import pytest
-from app.api.deps import get_generation_service
+from app.api.deps import get_generation_service, get_settings
+from app.config import Settings
 from app.generation.errors import (
     GenerationProviderError,
     GenerationTimeoutError,
@@ -142,6 +143,28 @@ def test_post_ask_case_insensitive_subject_normalization(client):
     )
     assert response.status_code == 200
     assert response.json()["refused"] is False
+
+
+def test_post_ask_cannot_lower_configured_evidence_threshold():
+    mock_svc = MagicMock()
+    mock_svc.answer.return_value = {
+        "query": "What is a primary key?",
+        "answer": REFUSAL_MESSAGE,
+        "citations": [],
+        "refused": True,
+    }
+    app.dependency_overrides[get_generation_service] = lambda: mock_svc
+    app.dependency_overrides[get_settings] = lambda: Settings(retrieval_score_threshold=0.55)
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/ask",
+            json={"query": "What is a primary key?", "score_threshold": 0.1},
+        )
+        assert response.status_code == 200
+        assert mock_svc.answer.call_args.kwargs["score_threshold"] == 0.55
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_post_ask_empty_query_validation(client):

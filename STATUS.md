@@ -52,15 +52,15 @@ Last updated: 1 November 2026 (Asia/Kolkata).
     - Guaranteed refusal with exact string `Not found in the provided sources` and empty citations when retrieval has no chunks above threshold, the model abstains, output is malformed, or citations cannot be verified.
   - Local FastAPI loopback endpoints:
     - `GET /subjects` returning active configured subjects.
-    - `POST /ask` validating `query` and optional `subject` against configured subjects; returning grounded answers with citations or exact refusal.
+    - `POST /ask` validating `query` and optional `subject` against configured subjects; returning grounded answers with citations or exact refusal. Per-request score thresholds can only be stricter than the configured server minimum.
     - Preserved offline ingestion contract (`POST /ingest` returns 404; no unauthenticated upload).
-  - Offline tests: `make test`: **117 passed**, 1 deselected; `make test-ocr`: **1 passed**; `make lint`: passed.
-  - Local HTTP smoke test verified with synthetic indexed material on loopback `127.0.0.1:8008`: verified `GET /health` (200), `GET /subjects` (200), `POST /ask` supported query (200 with citation), `POST /ask` unsupported query (200 refusal), `POST /ask` invalid subject (400 validation error).
+  - Independent Codex verification after review fix: `make test`: **118 passed**, 1 deselected; `make test-ocr`: **1 passed**, 118 deselected; `make lint`: passed; `git diff --check`: passed.
+  - Historical HTTP smoke test ran before the 0.35 threshold update: `GET /health`, `/subjects`, and `/ask` route behavior were exercised on loopback with synthetic material and fake providers. Its supported example scored 0.061 under the then-configured 0.0 threshold and would be refused by the final default; final threshold gating is covered by deterministic tests, not a semantic-quality claim.
   - Task 2 implementation report written to `docs/antigravity-task-2-report.md`.
 
 ## In progress
 
-- Branch `codex/grounded-ask` contains Task 2 implementation ready for Codex independent review.
+- Branch `codex/grounded-ask` contains Task 2 implementation, locally reviewed by Codex; no push or PR has been made.
 
 ## Blocked / not verified
 

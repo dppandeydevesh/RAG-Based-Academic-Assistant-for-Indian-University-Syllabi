@@ -69,13 +69,18 @@ def ask_question(
         unit=request.unit,
         year=request.year,
     )
+    # A caller may request a stricter evidence gate, but cannot weaken the
+    # configured minimum used to decide whether generation is justified.
+    effective_threshold = request.score_threshold
+    if effective_threshold is not None:
+        effective_threshold = max(effective_threshold, settings.retrieval_score_threshold)
 
     try:
         return service.answer(
             query=request.query,
             filters=filters,
             top_k=request.top_k,
-            score_threshold=request.score_threshold,
+            score_threshold=effective_threshold,
         )
     except MissingApiKeyError as exc:
         raise HTTPException(

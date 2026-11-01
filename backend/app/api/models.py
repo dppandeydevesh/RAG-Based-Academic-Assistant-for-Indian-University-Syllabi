@@ -46,7 +46,11 @@ class AskRequest(BaseModel):
         default=None,
         ge=-1.0,
         le=1.0,
-        description="Optional override for evidence threshold; uncalibrated default is 0.35.",
+        description=(
+            "Optional stricter evidence threshold. The configured server minimum "
+            "cannot be lowered; "
+            "the uncalibrated default is 0.35."
+        ),
     )
 
 

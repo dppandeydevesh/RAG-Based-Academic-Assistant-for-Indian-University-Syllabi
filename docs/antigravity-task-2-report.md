@@ -4,13 +4,15 @@ Date: 1 November 2026
 Branch: `codex/grounded-ask`
 Baseline: `54305f4` (following reviewed indexing checkpoint `74c0f5c`)
 Author: Antigravity
-Review State: Ready for Codex independent review
+Review State: Codex independent review complete; local branch only
 
 ### Local Conventional Commits
 - `63fa734`: `feat(retrieval): implement dense retrieval service with filters and score threshold`
 - `cb1777a`: `feat(generation): implement structured answer models, Gemini LLM client, and prompt grounding`
 - `89afb09`: `feat(api): expose loopback POST /ask and GET /subjects endpoints with validation`
-- (pending commit): `docs: record Task 2 decisions, update status, and add completion report`
+- `420a0b7`: `docs: record Task 2 decisions, update status, and add completion report`
+- `e1c6229`: `feat(retrieval): set uncalibrated provisional evidence threshold to 0.35 with gating assertions`
+- `74c0f5c`: Codex review corrections to the indexing foundation (ancestor commit)
 
 ---
 
@@ -22,7 +24,7 @@ In accordance with `docs/antigravity-task-2.md`, `AGENTS.md`, and `STATUS.md`:
    - `RetrievalService` wraps `EmbeddingClient` and `VectorStore`.
    - Embeds user queries using task type `RETRIEVAL_QUERY`.
    - Forwards metadata filters (`subject`, `doc_type`, `unit`, `year`, `source_file`) directly to Qdrant.
-   - Applies configurable `top_k` and `score_threshold` (uncalibrated provisional default `0.35` in cosine similarity; score >= 0 is not enough evidence by itself to justify generation).
+   - Applies configurable `top_k` and `score_threshold` (uncalibrated provisional default `0.35` in cosine similarity; score >= 0 is not enough evidence by itself to justify generation). The API permits stricter per-request thresholds but never lets a caller lower the configured server minimum.
    - Preserves exact source text and page metadata provenance without modification.
    - If query is empty or no chunks meet the threshold, returns an empty list without invoking the LLM.
 
@@ -53,7 +55,7 @@ In accordance with `docs/antigravity-task-2.md`, `AGENTS.md`, and `STATUS.md`:
 
 5. **Local FastAPI Endpoints (`backend/app/api/`)**:
    - `GET /subjects`: returns the active list of configured academic subjects.
-   - `POST /ask`: accepts `query` (1-2000 chars) and optional filters (`subject`, `unit`, `doc_type`, `year`, `top_k`).
+   - `POST /ask`: accepts `query` (1-2000 chars) and optional filters (`subject`, `unit`, `doc_type`, `year`, `top_k`) plus an optional threshold that can only strengthen the configured server minimum.
    - Validates `subject` case-insensitively against `settings.subjects`; returns HTTP 400 with actionable error listing valid subjects if unrecognized.
    - Maps upstream provider errors to appropriate HTTP status codes (503 for missing key, 429 for rate limits, 504 for timeouts, 502 for provider errors).
    - Server runs strictly loopback-only (`127.0.0.1`).
@@ -76,9 +78,9 @@ rootdir: /Users/dppandeydevesh/Documents/ChatGPT/RAG-Based Academic Assistant fo
 configfile: pyproject.toml
 testpaths: backend/tests
 plugins: anyio-4.15.1
-collected 116 items / 1 deselected / 115 selected
+collected 119 items / 1 deselected / 118 selected
 
-backend/tests/test_api.py ...........                                    [  9%]
+backend/tests/test_api.py ............                                   [ 10%]
 backend/tests/test_chunking.py ..................                        [ 24%]
 backend/tests/test_embedding_cache.py .......                            [ 30%]
 backend/tests/test_embedding_providers.py ............                   [ 41%]
@@ -91,9 +93,9 @@ backend/tests/test_retrieval_cli.py ...                                  [ 91%]
 backend/tests/test_retrieval_service.py .....                            [ 95%]
 backend/tests/test_vector_store.py .....                                 [100%]
 
-================ 117 passed, 1 deselected, 6 warnings in 0.53s =================
+================ 118 passed, 1 deselected, 6 warnings in 0.55s =================
 ```
-All 86 prior tests pass unchanged. 31 new tests added covering:
+All 86 prior tests pass unchanged. 32 new tests added covering:
 - Retrieval query task assignment, filter forwarding, top-k override, and score threshold filtering.
 - Evidence threshold gating behavior: verifying that weak positive similarity scores (< 0.35) are gated out because score >= 0 is not enough evidence to justify generation.
 - Empty query handling and chunk provenance preservation.
@@ -101,7 +103,7 @@ All 86 prior tests pass unchanged. 31 new tests added covering:
 - Prompt formatting and untrusted data markers.
 - Grounded answer generation, citation resolution to file/page/unit/snippet/score, unknown ID discarding, all-unknown refusal, model abstention refusal, empty retrieval refusal, and malformed output refusal.
 - Evidence gating refusal in generation: verifying that when all chunks score below 0.35, the generation service immediately refuses without calling the LLM.
-- Local API endpoints: `/subjects` response, `/ask` grounded answer, `/ask` refusal, invalid subject validation, case-insensitive normalization, field validation (empty query, invalid unit, score_threshold override), and upstream provider error mapping (503, 429, 504, 502).
+- Local API endpoints: `/subjects` response, `/ask` grounded answer, `/ask` refusal, invalid subject validation, case-insensitive normalization, field validation (empty query, invalid unit, score_threshold override), inability to lower the configured evidence gate, and upstream provider error mapping (503, 429, 504, 502).
 
 ### B. Real OCR Integration Test (`make test-ocr`)
 Command:
@@ -110,7 +112,7 @@ make test-ocr
 ```
 Result:
 ```
-================ 1 passed, 117 deselected, 6 warnings in 0.40s =================
+================ 1 passed, 118 deselected, 6 warnings in 0.39s =================
 ```
 
 ### C. Formatting & Linting (`make lint`)
@@ -126,7 +128,7 @@ All checks passed!
 55 files already formatted
 ```
 
-### D. Temporary Local HTTP Smoke Test
+### D. Temporary Local HTTP Smoke Test (before the 0.35 default update)
 Executed on loopback `127.0.0.1:8008` with synthetic indexed document (`synthetic_dbms.pdf`) and fake embedding/generation providers:
 1. **`GET /health`**:
    Status: `200`
@@ -193,6 +195,27 @@ Executed on loopback `127.0.0.1:8008` with synthetic indexed document (`syntheti
    }
    ```
 The temporary server was cleanly terminated after executing the smoke test.
+This smoke test was run before commit `e1c6229`, while the configured score threshold was `0.0`.
+Its supported example scored `0.061`, so it would be refused under the final `0.35` default. It is
+historical API-path evidence only; the final threshold behavior is covered by deterministic tests,
+and no supported-answer claim is made for the synthetic corpus.
+
+### E. Codex Independent Review Follow-up
+
+Codex found that an optional per-request `score_threshold` could otherwise be set below the configured
+server threshold. The API now clamps any supplied request threshold to at least the server minimum,
+while still allowing a stricter cutoff. A regression test confirms a request value of `0.1` cannot
+lower a configured minimum of `0.55`.
+
+Independent final checks after that correction:
+
+- `make test`: **118 passed**, 1 OCR test deselected.
+- `make test-ocr`: **1 passed**, 118 non-OCR tests deselected.
+- `make lint`: passed; 55 files formatted.
+- `git diff --check`: passed.
+
+No live Gemini requests, real university corpus, push, PR, merge, or deployment were used. The 0.35
+default remains uncalibrated; the checks establish behavior, not retrieval or answer quality.
 
 ---
 

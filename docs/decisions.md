@@ -149,6 +149,8 @@ the same vector size could silently run an incompatible query.
 Dense retrieval embeds user queries with `taskType="RETRIEVAL_QUERY"` and calls `VectorStore.search`.
 Metadata filters (`subject`, `doc_type`, `unit`, `year`) are forwarded directly to Qdrant payload
 indexes. Results are filtered by `score_threshold` (default `0.35`).
+The `/ask` API may accept a stricter per-request threshold, but clamps it to at least the configured
+server threshold so callers cannot weaken the evidence gate.
 
 We explicitly configure a **nonzero provisional default of 0.35** and label it **uncalibrated**:
 - **Why a score >= 0 is insufficient**: In high-dimensional cosine similarity, any vector having an
