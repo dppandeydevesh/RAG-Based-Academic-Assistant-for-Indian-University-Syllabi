@@ -277,11 +277,14 @@ are different quantities with different scales; they are never compared against 
 
 ### Index-refresh and corpus-size limitations
 
-- **Corpus size**: BM25 uses an in-memory index built over chunks scrolled from local Qdrant. For our
-  academic assistant scope (3-4 approved subjects, ~1,000 to 5,000 chunks), in-memory indexing takes
-  $< 10$ms and querying takes $< 1$ms, requiring negligible memory. Web-scale corpora (millions of
-  documents) would require a disk-backed inverted index (e.g. Lucene) or Qdrant native sparse vectors
-  (SPLADE/BM42).
-- **Index refresh**: When new documents are indexed via the offline CLI, a running API process retains
-  its loaded in-memory BM25 index until refreshed via `retrieval_service.refresh_bm25()` or server
-  restart.
+- **Corpus size**: BM25 uses an in-memory index built over chunks scrolled from local Qdrant. The
+  project limits its knowledge base to three or four approved subjects, but the current corpus size,
+  memory use, and indexing/query latency have not been benchmarked. This implementation has not been
+  validated for large corpora; benchmark the reviewed course material before drawing performance
+  conclusions or expanding scope.
+- **Index lifecycle**: `create_retrieval_service()` scrolls Qdrant and builds a BM25 index whenever it
+  is called. The current FastAPI dependency constructs a generation/retrieval service for each
+  `/ask` request, so each request reloads the indexed chunks. `refresh_bm25()` supports refreshing a
+  long-lived `RetrievalService`, but the current API does not retain such a service or expose a refresh
+  operation. Consider an application-scoped service with explicit shutdown and refresh behavior if
+  the per-request Qdrant scan becomes costly. The offline CLI remains separate from the API process.

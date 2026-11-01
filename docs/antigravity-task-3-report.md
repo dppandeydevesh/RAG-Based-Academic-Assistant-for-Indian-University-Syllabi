@@ -4,14 +4,14 @@ Date: 1 November 2026
 Branch: `codex/hybrid-retrieval`
 Baseline: `dce290d` (scoped hybrid retrieval milestone on `codex/hybrid-retrieval`)
 Author: Antigravity
-Review State: Awaiting Codex independent review; local branch only
+Review State: Codex independent review completed; local branch only
 
 ### Local Conventional Commits
 - `105b8b2`: `build(deps): add rank-bm25 dependency and lockfile metadata`
 - `3a4da65`: `feat(retrieval): implement BM25 candidate retriever and Qdrant chunk scrolling`
 - `42d2ce0`: `feat(retrieval): implement reciprocal-rank fusion with deterministic tie breaking`
 - `6670ef5`: `feat(retrieval): integrate hybrid retrieval and evidence gating into RetrievalService`
-- `6024a10`: `docs: record Task 3 decisions, update status, and add implementation report`
+- Documentation and status are finalized in the local branch's report commit. The report does not list its own containing commit hash; use local `HEAD`.
 
 ---
 
@@ -212,8 +212,19 @@ Temporary directory and Qdrant store were cleanly closed and removed after execu
 
 ## 4. Honest Disclosures and Limitations
 
-1. **In-Memory Index Refresh**: `BM25Retriever` maintains an in-memory index built from chunks loaded from Qdrant. When new documents are indexed via the offline CLI, a running API server retains its in-memory BM25 index until `refresh_bm25()` is called or the process restarts.
-2. **Corpus Size Limits**: In-memory `rank-bm25` is designed for moderate-scale document sets (our 3-4 course syllabus scope, ~1,000–5,000 chunks). Building the in-memory index takes $< 10$ms and search takes $< 1$ms. For web-scale corpora (millions of documents), a disk-backed inverted index (e.g. Lucene) or Qdrant native sparse vectors (SPLADE/BM42) would be required.
+1. **In-Memory Index Lifecycle**: `create_retrieval_service()` scrolls Qdrant and builds BM25 when called. FastAPI currently creates the generation/retrieval service per `/ask` request, so each request reloads the indexed chunks. `refresh_bm25()` is available for a long-lived `RetrievalService`, but the API does not currently retain one or expose refresh.
+2. **Corpus Size and Performance**: The project knowledge base is limited to three or four approved subjects, but its corpus size, memory use, and indexing/query latency have not been benchmarked. Large-corpus suitability is not verified; measure against approved course material before expanding the corpus or making performance claims.
 3. **Uncalibrated Evidence Threshold**: The dense evidence threshold is provisional (`0.35`) and explicitly labelled uncalibrated. A cosine score >= 0 is not enough evidence by itself to justify generation. The BM25 lexical gate strictly requires `bm25_score > 0.0`. Calibration requires real university materials and reviewed evaluation sets; tests assert gating behavior, not semantic quality.
 4. **No External Live API Calls Claimed**: All tests ran offline with deterministic fake clients or mocked transports. No paid Gemini tokens were consumed.
 5. **Awaiting Review**: Stopped at Task 3 completion boundary. No branch push, PR creation, or merge has been performed.
+
+## 5. Codex Independent Review
+
+- Confirmed `get_generation_service` is a per-request FastAPI dependency. The retrieval factory
+  therefore scrolls Qdrant and rebuilds BM25 for each `/ask`; `refresh_bm25()` is useful only for a
+  long-lived service, which the API does not currently retain. The report and project status now
+  describe this lifecycle accurately.
+- Removed unmeasured corpus-size, memory, and latency estimates. The project is constrained to three
+  or four approved subjects, but corpus cardinality and performance have not been benchmarked.
+- Independently reran `make test` (144 passed, 1 deselected), `make test-ocr` (1 passed, 144
+  deselected), and `make lint` (passed). `git diff --check` is also run on the final local review diff.
