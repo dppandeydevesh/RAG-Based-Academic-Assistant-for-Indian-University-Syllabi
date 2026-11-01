@@ -144,16 +144,23 @@ the same vector size could silently run an incompatible query.
 
 ## Dense retrieval, grounded generation, and local ask API (Task 2)
 
-### Retrieval service and provisional score threshold
+### Retrieval service and uncalibrated provisional evidence threshold
 
 Dense retrieval embeds user queries with `taskType="RETRIEVAL_QUERY"` and calls `VectorStore.search`.
 Metadata filters (`subject`, `doc_type`, `unit`, `year`) are forwarded directly to Qdrant payload
-indexes. Results are filtered by `score_threshold` (default `0.0`). In Qdrant with cosine distance,
-similarity scores range from -1.0 to 1.0. The score threshold is explicitly marked provisional;
-calibrating an optimal threshold requires testing on authorized university course materials and
-reviewed exam questions rather than synthetic sample fixtures. If all retrieved chunks score below
-the threshold, retrieval returns an empty list and the pipeline abstains immediately without invoking
-the LLM.
+indexes. Results are filtered by `score_threshold` (default `0.35`).
+
+We explicitly configure a **nonzero provisional default of 0.35** and label it **uncalibrated**:
+- **Why a score >= 0 is insufficient**: In high-dimensional cosine similarity, any vector having an
+  inner product $\ge 0$ is merely non-orthogonal. It does not establish sufficient topical overlap or
+  factual evidence to warrant generating an academic answer. Admitting any score $\ge 0$ causes the
+  assistant to hallucinate answers on vaguely related or noise passages.
+- **Calibration boundary**: Only real reviewed evaluation across authorized course syllabi, notes,
+  and faculty-validated question sets can calibrate an evidence threshold. Synthetic fixtures must
+  never be used to tune or claim a calibrated cutoff.
+- **Test expectations**: Unit and integration tests assert gating behavior (that results with weak
+  positive similarity $< 0.35$ are excluded and trigger immediate refusal, while results $\ge 0.35$
+  are admitted), rather than asserting semantic answer quality.
 
 ### Generation provider and structured schema
 

@@ -12,7 +12,7 @@ class RetrievalService:
         vector_store: VectorStore,
         *,
         default_top_k: int = 5,
-        score_threshold: float = 0.0,
+        score_threshold: float = 0.35,
     ) -> None:
         self.embedding_client = embedding_client
         self.vector_store = vector_store

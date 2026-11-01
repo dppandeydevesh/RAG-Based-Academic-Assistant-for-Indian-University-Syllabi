@@ -45,7 +45,14 @@ class Settings(BaseSettings):
     qdrant_collection: str = "academic_chunks"
     sqlite_path: Path = ROOT / "data/metadata.sqlite3"
     retrieval_top_k: int = Field(default=5, ge=1, le=50)
-    retrieval_score_threshold: float = Field(default=0.0, ge=-1.0, le=1.0)
+    # Uncalibrated provisional evidence threshold; score >= 0 is not enough evidence.
+    # Only real reviewed evaluation can calibrate this; tests assert gating behavior.
+    retrieval_score_threshold: float = Field(
+        default=0.35,
+        ge=-1.0,
+        le=1.0,
+        description="Uncalibrated provisional threshold; only evaluation can calibrate it.",
+    )
     generation_provider: str = Field(default="gemini", pattern=r"^(gemini|fake)$")
     gemini_generation_model: str = "gemini-3.8-flash"
     generation_timeout_seconds: float = Field(default=30.0, gt=0, le=300)

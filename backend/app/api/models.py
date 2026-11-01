@@ -42,6 +42,12 @@ class AskRequest(BaseModel):
         le=50,
         description="Optional override for maximum retrieved passages.",
     )
+    score_threshold: float | None = Field(
+        default=None,
+        ge=-1.0,
+        le=1.0,
+        description="Optional override for evidence threshold; uncalibrated default is 0.35.",
+    )
 
 
 class SubjectsResponse(BaseModel):

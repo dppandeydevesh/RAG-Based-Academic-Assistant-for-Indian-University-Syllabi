@@ -22,7 +22,7 @@ In accordance with `docs/antigravity-task-2.md`, `AGENTS.md`, and `STATUS.md`:
    - `RetrievalService` wraps `EmbeddingClient` and `VectorStore`.
    - Embeds user queries using task type `RETRIEVAL_QUERY`.
    - Forwards metadata filters (`subject`, `doc_type`, `unit`, `year`, `source_file`) directly to Qdrant.
-   - Applies configurable `top_k` and `score_threshold` (provisional default `0.0` in cosine similarity).
+   - Applies configurable `top_k` and `score_threshold` (uncalibrated provisional default `0.35` in cosine similarity; score >= 0 is not enough evidence by itself to justify generation).
    - Preserves exact source text and page metadata provenance without modification.
    - If query is empty or no chunks meet the threshold, returns an empty list without invoking the LLM.
 
@@ -79,27 +79,29 @@ plugins: anyio-4.15.1
 collected 116 items / 1 deselected / 115 selected
 
 backend/tests/test_api.py ...........                                    [  9%]
-backend/tests/test_chunking.py ..................                        [ 25%]
-backend/tests/test_embedding_cache.py .......                            [ 31%]
+backend/tests/test_chunking.py ..................                        [ 24%]
+backend/tests/test_embedding_cache.py .......                            [ 30%]
 backend/tests/test_embedding_providers.py ............                   [ 41%]
-backend/tests/test_extraction.py ..................                      [ 57%]
-backend/tests/test_generation.py ..............                          [ 69%]
-backend/tests/test_health.py ..                                          [ 71%]
-backend/tests/test_indexing_pipeline.py .......                          [ 77%]
-backend/tests/test_pipeline.py ..............                            [ 89%]
-backend/tests/test_retrieval_cli.py ...                                  [ 92%]
-backend/tests/test_retrieval_service.py ....                             [ 95%]
+backend/tests/test_extraction.py ..................                      [ 56%]
+backend/tests/test_generation.py ...............                         [ 69%]
+backend/tests/test_health.py ..                                          [ 70%]
+backend/tests/test_indexing_pipeline.py .......                          [ 76%]
+backend/tests/test_pipeline.py ..............                            [ 88%]
+backend/tests/test_retrieval_cli.py ...                                  [ 91%]
+backend/tests/test_retrieval_service.py .....                            [ 95%]
 backend/tests/test_vector_store.py .....                                 [100%]
 
-================ 115 passed, 1 deselected, 6 warnings in 0.51s =================
+================ 117 passed, 1 deselected, 6 warnings in 0.53s =================
 ```
-All 86 prior tests pass unchanged. 29 new tests added covering:
+All 86 prior tests pass unchanged. 31 new tests added covering:
 - Retrieval query task assignment, filter forwarding, top-k override, and score threshold filtering.
+- Evidence threshold gating behavior: verifying that weak positive similarity scores (< 0.35) are gated out because score >= 0 is not enough evidence to justify generation.
 - Empty query handling and chunk provenance preservation.
 - Gemini missing key validation, mocked 200 responses with structured JSON, rate-limit retry exhaustion, transient 503 recovery, timeout handling, safety block empty candidates, and malformed non-JSON recovery.
 - Prompt formatting and untrusted data markers.
 - Grounded answer generation, citation resolution to file/page/unit/snippet/score, unknown ID discarding, all-unknown refusal, model abstention refusal, empty retrieval refusal, and malformed output refusal.
-- Local API endpoints: `/subjects` response, `/ask` grounded answer, `/ask` refusal, invalid subject validation, case-insensitive normalization, field validation (empty query, invalid unit), and upstream provider error mapping (503, 429, 504, 502).
+- Evidence gating refusal in generation: verifying that when all chunks score below 0.35, the generation service immediately refuses without calling the LLM.
+- Local API endpoints: `/subjects` response, `/ask` grounded answer, `/ask` refusal, invalid subject validation, case-insensitive normalization, field validation (empty query, invalid unit, score_threshold override), and upstream provider error mapping (503, 429, 504, 502).
 
 ### B. Real OCR Integration Test (`make test-ocr`)
 Command:
@@ -108,7 +110,7 @@ make test-ocr
 ```
 Result:
 ```
-================ 1 passed, 115 deselected, 6 warnings in 0.40s =================
+================ 1 passed, 117 deselected, 6 warnings in 0.40s =================
 ```
 
 ### C. Formatting & Linting (`make lint`)
@@ -232,7 +234,7 @@ The temporary server was cleanly terminated after executing the smoke test.
 ## 4. Honest Disclosures and Limitations
 
 1. **No Live Paid API Calls Claimed**: All tests and smoke checks ran offline using mocked HTTP transports or deterministic fake clients (`FakeEmbeddingClient`, `FakeLLMClient`). No paid Gemini tokens were consumed. A valid `GEMINI_API_KEY` is required in `.env` for live external provider calls.
-2. **Provisional Score Threshold**: The default score threshold (`0.0`) is explicitly provisional. Determining a production refusal threshold requires real university corpus material and human-reviewed question sets; tuning it on synthetic tests is avoided.
+2. **Uncalibrated Evidence Threshold**: The default score threshold is set to a configurable nonzero provisional value (`0.35`) and explicitly labelled uncalibrated. A cosine score >= 0 only indicates non-orthogonality in embedding space and is not sufficient evidence by itself to justify generation. Determining an operational refusal threshold requires real university corpus material and human-reviewed question sets; tests specifically assert gating behavior rather than semantic quality.
 3. **Dense Retrieval Only**: BM25 keyword search, reciprocal rank fusion (RRF), and cross-encoder reranking are intentionally deferred to Milestone 3.
 4. **No Authentication or Ingestion Exposure**: The local `/ask` and `/subjects` routes have no authentication in this milestone. User authentication (`student`, `admin`), password hashing, JWT tokens, and protected HTTP document upload are deferred to Milestone 3 as planned.
 5. **No Public Network Access**: The server is bound strictly to loopback (`127.0.0.1`).

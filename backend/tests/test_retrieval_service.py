@@ -106,24 +106,56 @@ def test_retrieval_service_threshold_filtering():
         ),
     ]
 
+    # Uses uncalibrated provisional default threshold 0.35
     service = RetrievalService(
         embedding_client=client,
         vector_store=store,
         default_top_k=5,
-        score_threshold=0.30,
+        score_threshold=0.35,
     )
 
-    # Default threshold 0.30 excludes low-score (0.15)
+    # Gating assertion: score >= 0 is not enough evidence by itself.
+    # low-score has score=0.15 (> 0.0), but is gated out because it is below 0.35.
     res = service.retrieve("query")
     assert [r.chunk_id for r in res] == ["high-score", "borderline-score"]
 
-    # Explicit threshold 0.50 excludes borderline-score as well
+    # Explicit threshold 0.50 excludes borderline-score (0.40) as well
     res_strict = service.retrieve("query", score_threshold=0.50)
     assert [r.chunk_id for r in res_strict] == ["high-score"]
 
-    # Explicit threshold 0.80 excludes all
+    # Explicit threshold 0.80 excludes all candidates
     res_none = service.retrieve("query", score_threshold=0.80)
     assert res_none == []
+
+
+def test_positive_score_below_uncalibrated_threshold_is_gated():
+    client = FakeEmbeddingClient(dimension=16)
+    store = MagicMock()
+    meta = ChunkMetadata(
+        source_file="test.pdf",
+        page=1,
+        page_kind="pdf_page",
+        extraction="native",
+        subject="Database Management Systems",
+        doc_type=DocumentType.NOTES,
+    )
+    # A positive cosine score of 0.20 is non-orthogonal but below 0.35
+    store.search.return_value = [
+        SearchResult(
+            chunk_id="weak-positive",
+            document_id="d1",
+            score=0.20,
+            text="Weak matching text",
+            metadata=meta,
+        )
+    ]
+    service = RetrievalService(
+        embedding_client=client,
+        vector_store=store,
+        default_top_k=5,
+        score_threshold=0.35,
+    )
+    assert service.retrieve("query") == []
 
 
 def test_retrieval_service_empty_query():

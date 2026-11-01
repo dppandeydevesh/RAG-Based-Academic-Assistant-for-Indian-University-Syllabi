@@ -18,6 +18,7 @@ from app.generation.prompt import build_user_prompt
 from app.generation.service import GroundedGenerationService
 from app.ingestion.models import ChunkMetadata, DocumentType
 from app.retrieval.base import SearchResult
+from app.retrieval.service import RetrievalService
 
 
 def _make_search_result(
@@ -328,6 +329,32 @@ def test_grounded_service_refuses_on_empty_retrieval():
     assert response.answer == REFUSAL_MESSAGE
     assert response.citations == []
     # LLM should not even be called when retrieval finds no evidence
+    mock_llm.generate_raw_answer.assert_not_called()
+
+
+def test_grounded_service_evidence_gating_below_threshold():
+    """Assert evidence threshold gating: score >= 0 is not enough to justify generation."""
+    mock_embed = MagicMock()
+    mock_embed.embed_query.return_value = [0.1, 0.2]
+
+    # Stored chunk returns weak positive similarity (0.25), below default 0.35 threshold
+    mock_store = MagicMock()
+    weak_chunk = _make_search_result("weak-1", "Vaguely relevant words.", score=0.25)
+    mock_store.search.return_value = [weak_chunk]
+
+    retrieval_service = RetrievalService(
+        embedding_client=mock_embed,
+        vector_store=mock_store,
+        score_threshold=0.35,  # Uncalibrated provisional nonzero default
+    )
+    mock_llm = MagicMock()
+
+    service = GroundedGenerationService(retrieval_service=retrieval_service, llm_client=mock_llm)
+    response = service.answer("Question needing strong evidence")
+
+    assert response.refused is True
+    assert response.answer == REFUSAL_MESSAGE
+    assert response.citations == []
     mock_llm.generate_raw_answer.assert_not_called()
 
 

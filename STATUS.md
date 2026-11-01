@@ -42,7 +42,7 @@ Last updated: 1 November 2026 (Asia/Kolkata).
   - Synthetic end-to-end smoke check: indexed sample PDF (4 chunks), verified idempotent re-indexing skipped embedding calls, verified `--force` hit disk cache for all 4 vectors, verified filtered search by `--unit 1` returned exact matching chunks.
   - Task 1 implementation report written to `docs/antigravity-task-1-report.md`; it distinguishes Antigravity's implementation from Codex's review corrections.
 - Implemented Task 2 (dense retrieval service, grounded Gemini generation, and local loopback API):
-  - Dense retrieval service (`RetrievalService`) embedding queries with `RETRIEVAL_QUERY`, forwarding metadata filters (`subject`, `doc_type`, `unit`, `year`) to Qdrant, top-k ranking, and provisional score threshold (`retrieval_score_threshold=0.0`).
+  - Dense retrieval service (`RetrievalService`) embedding queries with `RETRIEVAL_QUERY`, forwarding metadata filters (`subject`, `doc_type`, `unit`, `year`) to Qdrant, top-k ranking, and uncalibrated provisional score threshold (`retrieval_score_threshold=0.35`); a score >= 0 is not enough evidence by itself to justify generation.
   - Generation subsystem under `backend/app/generation`:
     - `LLMClient` interface and structured models (`RawAnswer`, `Citation`, `AskResponse`).
     - `GeminiLLMClient` targeting verified stable model `gemini-3.8-flash` via REST `generateContent` with `responseMimeType="application/json"` and `responseSchema` enforcing structured output. Bounded retries (3) with exponential backoff on 429/5xx and timeouts; secret protection via headers.
@@ -54,7 +54,7 @@ Last updated: 1 November 2026 (Asia/Kolkata).
     - `GET /subjects` returning active configured subjects.
     - `POST /ask` validating `query` and optional `subject` against configured subjects; returning grounded answers with citations or exact refusal.
     - Preserved offline ingestion contract (`POST /ingest` returns 404; no unauthenticated upload).
-  - Offline tests: `make test`: **115 passed**, 1 deselected; `make test-ocr`: **1 passed**; `make lint`: passed.
+  - Offline tests: `make test`: **117 passed**, 1 deselected; `make test-ocr`: **1 passed**; `make lint`: passed.
   - Local HTTP smoke test verified with synthetic indexed material on loopback `127.0.0.1:8008`: verified `GET /health` (200), `GET /subjects` (200), `POST /ask` supported query (200 with citation), `POST /ask` unsupported query (200 refusal), `POST /ask` invalid subject (400 validation error).
   - Task 2 implementation report written to `docs/antigravity-task-2-report.md`.
 
@@ -66,7 +66,7 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 - Rechecked GitHub access on 1 November: the connector reports `push=false`; local `gh` is signed in as `PrakharD2309` with `viewerPermission=READ`. Publication requires collaborator write access or authentication as an authorized account. No branch push, PR creation, or merge has been performed.
 - BM25/RRF hybrid retrieval, cross-encoder reranking, JWT auth, protected `/ingest`, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
-- Score threshold (`0.0`) is explicitly provisional until real authorized university materials and reviewed evaluation questions are calibrated.
+- Evidence threshold (`0.35`) is an uncalibrated provisional nonzero default; score >= 0 is not enough evidence by itself to justify generation. Only real authorized university materials and reviewed evaluation questions can calibrate it; tests assert gating behavior, not semantic quality.
 - DOCX pagination is logical, not verified physical pagination. OCR can misread unit labels; unresolved headings stay unassigned rather than guessed. Complex PDF layouts and mixed text/image pages require source QA.
 - Recorded test runs passed with upstream PyMuPDF SWIG and Starlette/httpx deprecation warnings. Python 3.11 and CI/Linux/CodeQL runs have not been verified in this session.
 - Real-corpus evaluation and live Gemini verification require authorized team/faculty material and credentials. Synthetic tests do not establish answer quality.

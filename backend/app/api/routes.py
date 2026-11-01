@@ -75,6 +75,7 @@ def ask_question(
             query=request.query,
             filters=filters,
             top_k=request.top_k,
+            score_threshold=request.score_threshold,
         )
     except MissingApiKeyError as exc:
         raise HTTPException(
