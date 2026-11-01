@@ -60,3 +60,25 @@ class SubjectsResponse(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     subjects: list[str]
+
+
+class IngestResponse(BaseModel):
+    """Response returned upon successful document ingestion and indexing."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    status: str = Field(description="Indexing status: 'indexed', 'replaced', or 'unchanged'.")
+    source_file: str = Field(description="Sanitized display filename.")
+    document_id: str = Field(description="Deterministic document SHA-256 identifier.")
+    chunks_indexed: int = Field(
+        description="Number of chunks embedded and indexed in this operation."
+    )
+    chunks_total: int = Field(description="Total number of chunks in the document.")
+    replaced_chunks: int = Field(
+        default=0,
+        description="Number of obsolete chunks removed during replacement.",
+    )
+    warnings: list[str] = Field(
+        default_factory=list,
+        description="Ingestion or extraction warnings.",
+    )
