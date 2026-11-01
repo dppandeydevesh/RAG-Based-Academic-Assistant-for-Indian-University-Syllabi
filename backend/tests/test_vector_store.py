@@ -138,3 +138,37 @@ def test_qdrant_delete_and_get_chunks(tmp_path: Path):
     assert store.count() == 1
     assert len(store.get_chunks(["chunk_1"])) == 0
     store.close()
+
+
+def test_qdrant_scroll_chunks_and_filtering(tmp_path: Path):
+    store = QdrantVectorStore(path=":memory:", dimension=2)
+    c1 = make_dummy_chunk("c1", subject="Database Management Systems", unit=1, text="DBMS Unit 1")
+    c2 = make_dummy_chunk("c2", subject="Database Management Systems", unit=2, text="DBMS Unit 2")
+    c3 = make_dummy_chunk("c3", subject="Operating Systems", unit=1, text="OS Unit 1")
+
+    store.upsert([c1, c2, c3], [[1.0, 0.0], [0.0, 1.0], [0.5, 0.5]])
+
+    # Scroll all chunks
+    all_chunks = store.scroll_chunks()
+    assert len(all_chunks) == 3
+    chunk_ids = {c.id for c in all_chunks}
+    assert chunk_ids == {"c1", "c2", "c3"}
+
+    # Scroll with subject filter
+    dbms_chunks = store.scroll_chunks(filters=VectorFilter(subject="Database Management Systems"))
+    assert len(dbms_chunks) == 2
+    assert {c.id for c in dbms_chunks} == {"c1", "c2"}
+
+    # Scroll with subject + unit filter
+    u2_chunks = store.scroll_chunks(
+        filters=VectorFilter(subject="Database Management Systems", unit=2)
+    )
+    assert len(u2_chunks) == 1
+    assert u2_chunks[0].id == "c2"
+    assert u2_chunks[0].text == "DBMS Unit 2"
+
+    # Scroll with limit
+    limited = store.scroll_chunks(limit=2)
+    assert len(limited) == 2
+
+    store.close()

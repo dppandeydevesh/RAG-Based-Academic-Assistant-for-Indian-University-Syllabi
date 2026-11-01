@@ -111,6 +111,29 @@ class QdrantVectorStore(VectorStore):
         self._client.upsert(collection_name=self.collection_name, points=points)
         return len(points)
 
+    @staticmethod
+    def _build_query_filter(filters: VectorFilter | None) -> Filter | None:
+        if not filters:
+            return None
+        conditions: list[FieldCondition] = []
+        if filters.subject is not None:
+            conditions.append(
+                FieldCondition(key="subject", match=MatchValue(value=filters.subject))
+            )
+        if filters.doc_type is not None:
+            conditions.append(
+                FieldCondition(key="doc_type", match=MatchValue(value=filters.doc_type.value))
+            )
+        if filters.unit is not None:
+            conditions.append(FieldCondition(key="unit", match=MatchValue(value=filters.unit)))
+        if filters.year is not None:
+            conditions.append(FieldCondition(key="year", match=MatchValue(value=filters.year)))
+        if filters.source_file is not None:
+            conditions.append(
+                FieldCondition(key="source_file", match=MatchValue(value=filters.source_file))
+            )
+        return Filter(must=conditions) if conditions else None
+
     def search(
         self,
         query_vector: Sequence[float],
@@ -124,26 +147,7 @@ class QdrantVectorStore(VectorStore):
                 f"index dimension {self.dimension}"
             )
 
-        conditions: list[FieldCondition] = []
-        if filters:
-            if filters.subject is not None:
-                conditions.append(
-                    FieldCondition(key="subject", match=MatchValue(value=filters.subject))
-                )
-            if filters.doc_type is not None:
-                conditions.append(
-                    FieldCondition(key="doc_type", match=MatchValue(value=filters.doc_type.value))
-                )
-            if filters.unit is not None:
-                conditions.append(FieldCondition(key="unit", match=MatchValue(value=filters.unit)))
-            if filters.year is not None:
-                conditions.append(FieldCondition(key="year", match=MatchValue(value=filters.year)))
-            if filters.source_file is not None:
-                conditions.append(
-                    FieldCondition(key="source_file", match=MatchValue(value=filters.source_file))
-                )
-
-        query_filter = Filter(must=conditions) if conditions else None
+        query_filter = self._build_query_filter(filters)
 
         response = self._client.query_points(
             collection_name=self.collection_name,
@@ -203,6 +207,44 @@ class QdrantVectorStore(VectorStore):
 
     def count(self) -> int:
         return self._client.count(collection_name=self.collection_name).count
+
+    def scroll_chunks(
+        self,
+        filters: VectorFilter | None = None,
+        limit: int | None = None,
+    ) -> list[Chunk]:
+        query_filter = self._build_query_filter(filters)
+        chunks: list[Chunk] = []
+        offset = None
+        batch_limit = 100 if limit is None else max(1, min(limit, 100))
+
+        while True:
+            records, next_offset = self._client.scroll(
+                collection_name=self.collection_name,
+                scroll_filter=query_filter,
+                limit=batch_limit,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for record in records:
+                payload = record.payload or {}
+                chunks.append(
+                    Chunk(
+                        id=payload["chunk_id"],
+                        document_id=payload["document_id"],
+                        text=payload["text"],
+                        token_count=payload["token_count"],
+                        metadata=ChunkMetadata.model_validate(payload["metadata"]),
+                    )
+                )
+                if limit is not None and len(chunks) >= limit:
+                    return chunks[:limit]
+            if next_offset is None or not records:
+                break
+            offset = next_offset
+
+        return chunks
 
     def close(self) -> None:
         self._client.close()

@@ -29,7 +29,7 @@ class VectorFilter(BaseModel):
 
 
 class SearchResult(BaseModel):
-    """A single retrieved chunk match with vector similarity score and provenance."""
+    """A single retrieved chunk match with similarity/fusion score and provenance."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -38,6 +38,8 @@ class SearchResult(BaseModel):
     score: float
     text: str
     metadata: ChunkMetadata
+    dense_score: float | None = None
+    bm25_score: float | None = None
 
 
 class EmbeddingClient(ABC):
@@ -109,6 +111,14 @@ class VectorStore(ABC):
     @abstractmethod
     def count(self) -> int:
         """Return the total number of chunks in the collection."""
+
+    @abstractmethod
+    def scroll_chunks(
+        self,
+        filters: VectorFilter | None = None,
+        limit: int | None = None,
+    ) -> list[Chunk]:
+        """Retrieve stored chunk records, optionally matching metadata filters."""
 
     @abstractmethod
     def close(self) -> None:
