@@ -57,17 +57,27 @@ Last updated: 1 November 2026 (Asia/Kolkata).
   - Independent Codex verification after review fix: `make test`: **118 passed**, 1 deselected; `make test-ocr`: **1 passed**, 118 deselected; `make lint`: passed; `git diff --check`: passed.
   - Historical HTTP smoke test ran before the 0.35 threshold update: `GET /health`, `/subjects`, and `/ask` route behavior were exercised on loopback with synthetic material and fake providers. Its supported example scored 0.061 under the then-configured 0.0 threshold and would be refused by the final default; final threshold gating is covered by deterministic tests, not a semantic-quality claim.
   - Task 2 implementation report written to `docs/antigravity-task-2-report.md`.
+- Implemented Task 3 (sparse BM25 retrieval, reciprocal-rank fusion, and hybrid service integration):
+  - Verified `rank-bm25` (0.2.2) from PyPI source metadata; added dependency without external weights.
+  - Implemented `BM25Retriever` with `SafeBM25Okapi` providing non-negative floored IDF for small test corpora and common syllabus terms; word tokenization with standard English stopword filtering.
+  - Added `scroll_chunks` method to `VectorStore` and `QdrantVectorStore` for retrieving stored chunks with metadata filtering.
+  - Implemented 1-based Reciprocal Rank Fusion (`reciprocal_rank_fusion`) with constant $k=60$ (`retrieval_rrf_k`), deduplication within channels, and explicit deterministic tie-breaking (RRF score -> min rank -> dense score -> BM25 score -> chunk_id).
+  - Integrated hybrid retrieval into `RetrievalService`: dual-channel execution, separate evidence gating (dense cosine score >= 0.35; BM25 score > 0.0), dual empty refusal guarantee, provenance preservation, and in-memory index refresh via `refresh_bm25()`.
+  - Added 26 new tests covering tokenization, BM25 ranking, metadata filtering, small corpus IDF, RRF mathematical precision, dual-channel reinforcement, tie-breaking determinism, channel deduplication, hybrid evidence gating, and end-to-end grounded generation/refusal.
+  - `make test`: **144 passed**, 1 deselected. `make test-ocr`: **1 passed**, 144 deselected. `make lint`: passed.
+  - Focused temporary local smoke check verified loopback `/ask` with supported hybrid answer/citation and exact refusal for unsupported question.
+  - Task 3 implementation report written to `docs/antigravity-task-3-report.md`.
 
 ## In progress
 
-- Branch `codex/grounded-ask` contains Task 2 implementation, locally reviewed by Codex; no push or PR has been made.
-- Branch `codex/hybrid-retrieval` is scoped for Task 3 (BM25 plus reciprocal-rank fusion only), following the 8 November core-application plan. Antigravity will implement; Codex will independently review before any publication.
+- Branch `codex/hybrid-retrieval` contains Task 3 implementation; stopping for Codex independent review before publication.
 
 ## Blocked / not verified
 
 - Rechecked GitHub access on 1 November: the connector reports `push=false`; local `gh` is signed in as `PrakharD2309` with `viewerPermission=READ`. Publication requires collaborator write access or authentication as an authorized account. No branch push, PR creation, or merge has been performed.
-- BM25/RRF hybrid retrieval, cross-encoder reranking, JWT auth, protected `/ingest`, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
+- Cross-encoder reranking, JWT auth, protected `/ingest`, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
 - Evidence threshold (`0.35`) is an uncalibrated provisional nonzero default; score >= 0 is not enough evidence by itself to justify generation. Only real authorized university materials and reviewed evaluation questions can calibrate it; tests assert gating behavior, not semantic quality.
+- BM25 operates in memory from chunks scrolled from local Qdrant; when new documents are indexed via the offline CLI, a running API process retains its loaded in-memory index until `refresh_bm25()` is called or the process restarts.
 - DOCX pagination is logical, not verified physical pagination. OCR can misread unit labels; unresolved headings stay unassigned rather than guessed. Complex PDF layouts and mixed text/image pages require source QA.
 - Recorded test runs passed with upstream PyMuPDF SWIG and Starlette/httpx deprecation warnings. Python 3.11 and CI/Linux/CodeQL runs have not been verified in this session.
 - Real-corpus evaluation and live Gemini verification require authorized team/faculty material and credentials. Synthetic tests do not establish answer quality.
@@ -75,6 +85,6 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 ## Next
 
-- Codex independent review of Task 2 on `codex/grounded-ask`.
-- Prepare Milestone 3 (BM25/RRF hybrid retrieval, cross-encoder reranking, SQLite users/auth, and protected upload).
+- Codex independent review of Task 3 on `codex/hybrid-retrieval`.
+- Prepare Milestone 3 next steps (cross-encoder reranking, SQLite users/auth, and protected upload).
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.

@@ -215,3 +215,73 @@ Every factual answer must be supported by valid citations referencing retrieved 
 - Ingestion remains strictly CLI-only and is not exposed over HTTP (`POST /ingest` returns 404).
 - The endpoints are unauthenticated; authentication and role checks (`student`, `admin`) are
   deferred to the core application milestone as planned.
+
+## Hybrid retrieval: BM25 and reciprocal-rank fusion (Task 3)
+
+### Package verification and selection
+
+We verified `rank-bm25` from its primary project metadata and PyPI source (`rank-bm25==0.2.2`).
+It depends solely on `numpy` (already locked in our virtual environment). It is pure Python,
+containing zero external model weights, and introduces no runtime model downloads.
+
+### BM25 candidate search and SafeBM25Okapi
+
+Robertson's standard BM25Okapi formula calculates Inverse Document Frequency as:
+$\text{IDF}(q_i) = \ln\left( \frac{N - n(q_i) + 0.5}{n(q_i) + 0.5} \right)$.
+When a term appears in $\ge 50\%$ of corpus chunks ($n \ge N/2$) or on small test corpora ($N \le 2$),
+Robertson's formula yields $\le 0.0$. In `rank-bm25`, if all matching terms have non-positive IDF,
+all document scores collapse to $0.0$.
+In `SafeBM25Okapi`, we calculate standard Robertson IDF, but floor non-positive IDF values with
+$\max\left(10^{-4}, \ln\left( \frac{N + 1.0}{n(q_i) + 0.5} \right)\right)$.
+This guarantees that exact lexical matches always receive a strictly positive score even on small
+corpora, while non-overlapping documents retain a score of exactly $0.0$.
+
+Text preprocessing uses explainable lowercased word tokenization (`\b\w+\b`). Standard English
+stopwords are filtered from queries and documents to prevent common function words ("is", "a", "what")
+from generating spurious lexical matches on unsupported questions. If all tokens in a query are
+stopwords (e.g. "what is"), the raw tokens are retained to prevent an empty query.
+
+### Reciprocal-rank fusion formula and tie-breaking
+
+Candidate rankings from dense and sparse channels are fused using Cormack et al. (SIGIR 2009):
+$\text{RRF\_Score}(c) = \sum_{m \in \{dense, bm25\}} \frac{1}{k + r_m(c)}$
+where $r_m(c) \in \{1, 2, \dots\}$ is the 1-based rank of chunk $c$ in channel $m$, and $k = 60$
+(`retrieval_rrf_k`).
+
+Tie-breaking across fused candidates is strictly deterministic and explicit:
+1. `rrf_score` descending (higher fused score first)
+2. `best_rank` across channels ascending (rank 1 beats rank 2)
+3. `dense_score` descending (if present; else -1.0)
+4. `bm25_score` descending (if present; else 0.0)
+5. `chunk_id` ascending (lexicographical string comparison for total stability)
+
+Duplicate candidates appearing multiple times within the same channel list are deduplicated to their
+best rank.
+
+### Evidence gate interaction across channels
+
+Dense cosine scores (scale $[-1, 1]$) and fused RRF scores (scale $\approx [0.01, 0.033]$ for $k=60$)
+are different quantities with different scales; they are never compared against the same threshold:
+- **Dense gate**: Dense candidates must satisfy `dense_score >= effective_threshold` (uncalibrated
+  provisional default `0.35`). Weak positive similarity ($< 0.35$) is excluded as insufficient evidence.
+  A request-specified threshold can only strengthen the gate and cannot weaken the server minimum.
+- **Lexical gate**: BM25 candidates must satisfy `bm25_score > 0.0`. Chunks with zero lexical overlap
+  are excluded and never admitted as candidates.
+- **Dual empty refusal**: If both channels produce zero candidates above their respective gates,
+  `RetrievalService.retrieve()` returns `[]`, triggering immediate refusal with
+  `Not found in the provided sources` without invoking the LLM.
+- **Provenance preservation**: Exact stored chunk text, document ID, and metadata are preserved.
+  `SearchResult` additionally carries `dense_score` and `bm25_score` alongside fused `score`.
+- **Symmetric filtering**: Metadata filters (`subject`, `doc_type`, `unit`, `year`, `source_file`)
+  are applied to both channels before candidate evaluation.
+
+### Index-refresh and corpus-size limitations
+
+- **Corpus size**: BM25 uses an in-memory index built over chunks scrolled from local Qdrant. For our
+  academic assistant scope (3-4 approved subjects, ~1,000 to 5,000 chunks), in-memory indexing takes
+  $< 10$ms and querying takes $< 1$ms, requiring negligible memory. Web-scale corpora (millions of
+  documents) would require a disk-backed inverted index (e.g. Lucene) or Qdrant native sparse vectors
+  (SPLADE/BM42).
+- **Index refresh**: When new documents are indexed via the offline CLI, a running API process retains
+  its loaded in-memory BM25 index until refreshed via `retrieval_service.refresh_bm25()` or server
+  restart.
