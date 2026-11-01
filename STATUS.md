@@ -41,15 +41,32 @@ Last updated: 1 November 2026 (Asia/Kolkata).
   - Independent final `make test`: **86 passed**, 1 deselected. `make test-ocr`: **1 passed**. `make lint` and `git diff --check`: passed after Codex review fixes.
   - Synthetic end-to-end smoke check: indexed sample PDF (4 chunks), verified idempotent re-indexing skipped embedding calls, verified `--force` hit disk cache for all 4 vectors, verified filtered search by `--unit 1` returned exact matching chunks.
   - Task 1 implementation report written to `docs/antigravity-task-1-report.md`; it distinguishes Antigravity's implementation from Codex's review corrections.
+- Implemented Task 2 (dense retrieval service, grounded Gemini generation, and local loopback API):
+  - Dense retrieval service (`RetrievalService`) embedding queries with `RETRIEVAL_QUERY`, forwarding metadata filters (`subject`, `doc_type`, `unit`, `year`) to Qdrant, top-k ranking, and provisional score threshold (`retrieval_score_threshold=0.0`).
+  - Generation subsystem under `backend/app/generation`:
+    - `LLMClient` interface and structured models (`RawAnswer`, `Citation`, `AskResponse`).
+    - `GeminiLLMClient` targeting verified stable model `gemini-3.8-flash` via REST `generateContent` with `responseMimeType="application/json"` and `responseSchema` enforcing structured output. Bounded retries (3) with exponential backoff on 429/5xx and timeouts; secret protection via headers.
+    - `FakeLLMClient` for offline deterministic testing.
+    - Untrusted passage delimiters and prompt injection defense in `SYSTEM_INSTRUCTION`.
+    - `GroundedGenerationService` strictly resolving chunk IDs back to stored metadata (`source_file`, `unit`, `page`, `page_kind`, `snippet`, `score`); discarding unknown IDs.
+    - Guaranteed refusal with exact string `Not found in the provided sources` and empty citations when retrieval has no chunks above threshold, the model abstains, output is malformed, or citations cannot be verified.
+  - Local FastAPI loopback endpoints:
+    - `GET /subjects` returning active configured subjects.
+    - `POST /ask` validating `query` and optional `subject` against configured subjects; returning grounded answers with citations or exact refusal.
+    - Preserved offline ingestion contract (`POST /ingest` returns 404; no unauthenticated upload).
+  - Offline tests: `make test`: **115 passed**, 1 deselected; `make test-ocr`: **1 passed**; `make lint`: passed.
+  - Local HTTP smoke test verified with synthetic indexed material on loopback `127.0.0.1:8008`: verified `GET /health` (200), `GET /subjects` (200), `POST /ask` supported query (200 with citation), `POST /ask` unsupported query (200 refusal), `POST /ask` invalid subject (400 validation error).
+  - Task 2 implementation report written to `docs/antigravity-task-2-report.md`.
 
 ## In progress
 
-- Branch `codex/indexing-foundation` contains Antigravity's implementation and separate Codex review fixes. Task 1 is independently tested locally; no PR or publication has been performed.
+- Branch `codex/grounded-ask` contains Task 2 implementation ready for Codex independent review.
 
 ## Blocked / not verified
 
 - Rechecked GitHub access on 1 November: the connector reports `push=false`; local `gh` is signed in as `PrakharD2309` with `viewerPermission=READ`. Publication requires collaborator write access or authentication as an authorized account. No branch push, PR creation, or merge has been performed.
-- BM25/RRF hybrid retrieval, cross-encoder reranking, Gemini generation/refusal, JWT auth, `/ask`, `/subjects`, protected `/ingest`, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
+- BM25/RRF hybrid retrieval, cross-encoder reranking, JWT auth, protected `/ingest`, working chat/upload UI, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
+- Score threshold (`0.0`) is explicitly provisional until real authorized university materials and reviewed evaluation questions are calibrated.
 - DOCX pagination is logical, not verified physical pagination. OCR can misread unit labels; unresolved headings stay unassigned rather than guessed. Complex PDF layouts and mixed text/image pages require source QA.
 - Recorded test runs passed with upstream PyMuPDF SWIG and Starlette/httpx deprecation warnings. Python 3.11 and CI/Linux/CodeQL runs have not been verified in this session.
 - Real-corpus evaluation and live Gemini verification require authorized team/faculty material and credentials. Synthetic tests do not establish answer quality.
@@ -57,6 +74,6 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 ## Next
 
-- Prepare Task 2 handoff for Antigravity: dense retrieval with subject/unit filters and structured generation/refusal, then independently review it.
-- Task 1 independent review fixes are committed as `74c0f5c`. Task 2's bounded scope is recorded in `docs/antigravity-task-2.md`; implementation begins from that reviewed checkpoint.
+- Codex independent review of Task 2 on `codex/grounded-ask`.
+- Prepare Milestone 3 (BM25/RRF hybrid retrieval, cross-encoder reranking, SQLite users/auth, and protected upload).
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.

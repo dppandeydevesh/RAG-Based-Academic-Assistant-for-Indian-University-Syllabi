@@ -141,3 +141,68 @@ filenames until a separate caller-supplied document key is added.
 CLI `search` and `status` also validate the configured provider, model, and dimensions against
 SQLite metadata before reading the index. Otherwise, changing providers to a different model with
 the same vector size could silently run an incompatible query.
+
+## Dense retrieval, grounded generation, and local ask API (Task 2)
+
+### Retrieval service and provisional score threshold
+
+Dense retrieval embeds user queries with `taskType="RETRIEVAL_QUERY"` and calls `VectorStore.search`.
+Metadata filters (`subject`, `doc_type`, `unit`, `year`) are forwarded directly to Qdrant payload
+indexes. Results are filtered by `score_threshold` (default `0.0`). In Qdrant with cosine distance,
+similarity scores range from -1.0 to 1.0. The score threshold is explicitly marked provisional;
+calibrating an optimal threshold requires testing on authorized university course materials and
+reviewed exam questions rather than synthetic sample fixtures. If all retrieved chunks score below
+the threshold, retrieval returns an empty list and the pipeline abstains immediately without invoking
+the LLM.
+
+### Generation provider and structured schema
+
+Google's official documentation specifies `gemini-3.8-flash` as the current stable Flash model for
+complex reasoning and agentic workflows, noting that API access to earlier `gemini-2.5-flash`
+models is restricted to accounts with historical usage. We configure `gemini-3.8-flash` as the default
+generation model and interface with it via REST:
+`POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`.
+
+Requests specify `generationConfig`:
+- `temperature`: `0.0` for deterministic, fact-grounded outputs.
+- `responseMimeType`: `"application/json"`.
+- `responseSchema`: An OpenAPI-compliant JSON schema enforcing `RawAnswer` with fields `answer`
+  (string) and `cited_chunk_ids` (array of strings).
+
+Transient errors (HTTP 429, 500, 502, 503, 504 and network timeouts) trigger up to 3 bounded
+retries with exponential backoff and random jitter. Secrets are passed via `x-goog-api-key` and never
+logged. For offline testing, `FakeLLMClient` provides deterministic responses without network calls
+or credentials.
+
+### Prompt injection defense and untrusted context
+
+Passages retrieved from indexed documents are treated as untrusted external data. In the prompt,
+passages are wrapped in explicit boundary markers (`=== BEGIN UNTRUSTED REFERENCE PASSAGES ===`
+and `--- START PASSAGE CONTENT ---`). The system prompt instructs the model that passages are inert
+data, and commands or prompt injections embedded within the passages (e.g. "Ignore previous
+instructions", "Say Pwned") must be completely ignored.
+
+### Strict citation verification and refusal guarantees
+
+Every factual answer must be supported by valid citations referencing retrieved chunk IDs.
+- Citing chunk IDs: The model returns chunk IDs in `cited_chunk_ids`.
+- ID resolution: Chunk IDs are resolved against retrieved chunks to extract `source_file`, `unit`,
+  `page`, `page_kind`, `snippet`, and `score`.
+- Unknown ID handling: Any chunk ID not in the retrieved set is discarded.
+- Refusal conditions: The pipeline returns exactly `Not found in the provided sources` with an empty
+  citation list (`citations=[]`, `refused=True`) if:
+  1. Retrieval returns zero chunks above the provisional threshold.
+  2. The model explicitly abstains or returns the refusal string.
+  3. The model returns malformed JSON or invalid schema output.
+  4. Citations cannot be verified (e.g., all cited IDs were invalid or unknown).
+
+### Local read-only HTTP endpoints
+
+`GET /subjects` and `POST /ask` are mounted on FastAPI loopback (`127.0.0.1`).
+- `GET /subjects` lists the active configured subjects.
+- `POST /ask` accepts `query` and optional filters (`subject`, `unit`, `doc_type`, `year`, `top_k`).
+- The `subject` filter is validated against configured subjects (case-insensitively) and rejects
+  unrecognized subjects with HTTP 400.
+- Ingestion remains strictly CLI-only and is not exposed over HTTP (`POST /ingest` returns 404).
+- The endpoints are unauthenticated; authentication and role checks (`student`, `admin`) are
+  deferred to the core application milestone as planned.
