@@ -499,10 +499,14 @@ def test_public_subjects_does_not_require_auth(auth_settings: Settings):
         app.dependency_overrides.clear()
 
 
-def test_absence_of_ingest_route():
+def test_ingest_route_requires_auth_and_no_alternative_routes():
     client = TestClient(app)
+    # /ingest is protected and returns 401 without credentials
     response = client.post("/ingest")
-    assert response.status_code == 404
+    assert response.status_code == 401
+    # Verify no alternative or unauthenticated ingestion endpoints exist
+    assert client.post("/upload").status_code == 404
+    assert client.post("/api/ingest").status_code == 404
 
 
 # ---------------------------------------------------------------------------

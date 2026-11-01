@@ -9,4 +9,4 @@ def test_health_does_not_claim_rag_is_ready():
 
 
 def test_ingestion_is_not_exposed_without_auth():
-    assert TestClient(app).post("/ingest").status_code == 404
+    assert TestClient(app).post("/ingest").status_code == 401

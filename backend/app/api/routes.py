@@ -1,17 +1,24 @@
-"""API routes for authentication, subjects, and grounded academic Q&A."""
+"""API routes for authentication, subjects, grounded academic Q&A, and document ingestion."""
 
+import os
+import shutil
+import tempfile
 from datetime import timedelta
+from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from pydantic import ValidationError
 
 from app.api.deps import (
     get_generation_service,
+    get_index_pipeline,
     get_settings,
 )
-from app.api.models import AskRequest, SubjectsResponse
+from app.api.models import AskRequest, IngestResponse, SubjectsResponse
 from app.auth.deps import (
     get_user_store,
+    require_admin,
     require_student_or_admin,
 )
 from app.auth.hasher import verify_password
@@ -31,7 +38,22 @@ from app.generation.errors import (
 )
 from app.generation.models import AskResponse
 from app.generation.service import GroundedGenerationService
+from app.ingestion.errors import IngestionError
+from app.ingestion.models import DocumentTags, DocumentType
+from app.ingestion.pipeline import ingest_document
 from app.retrieval.base import VectorFilter
+from app.retrieval.errors import (
+    EmbeddingProviderError,
+    EmbeddingTimeoutError,
+    RetrievalError,
+)
+from app.retrieval.errors import (
+    MissingApiKeyError as RetrievalMissingApiKeyError,
+)
+from app.retrieval.errors import (
+    RateLimitError as RetrievalRateLimitError,
+)
+from app.retrieval.indexer import IndexPipeline
 
 router = APIRouter()
 
@@ -173,3 +195,191 @@ def ask_question(
             status_code=502,
             detail="Upstream generation provider encountered an error.",
         ) from exc
+
+
+@router.post(
+    "/ingest",
+    response_model=IngestResponse,
+    summary="Ingest and index an academic course document (admin only)",
+)
+def ingest_document_route(
+    file: Annotated[UploadFile, File(...)],
+    subject: Annotated[str, Form(...)],
+    doc_type: Annotated[str, Form(...)],
+    admin_user: Annotated[AuthenticatedUser, Depends(require_admin)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    index_pipeline: Annotated[IndexPipeline, Depends(get_index_pipeline)],
+    unit: Annotated[int | None, Form()] = None,
+    year: Annotated[int | None, Form()] = None,
+) -> IngestResponse:
+    """Ingest and index a PDF or DOCX syllabus document with validated metadata.
+
+    Protected endpoint requiring admin authentication.
+    Streaming bounded upload enforcement, per-request isolated temp directory,
+    idempotent manifest replacement, and thorough resource cleanup.
+    """
+    req_sub = subject.strip()
+    matched_subject = next(
+        (s for s in settings.subjects if s.casefold() == req_sub.casefold()),
+        None,
+    )
+    if matched_subject is None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Subject '{subject}' is not one of the configured subjects: "
+                f"{', '.join(settings.subjects)}"
+            ),
+        )
+
+    clean_doc_type = doc_type.strip().lower()
+    try:
+        doc_type_enum = DocumentType(clean_doc_type)
+    except ValueError as exc:
+        valid_types = ", ".join(t.value for t in DocumentType)
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid doc_type '{doc_type}'. Must be one of: {valid_types}.",
+        ) from exc
+
+    try:
+        tags = DocumentTags(
+            subject=matched_subject,
+            doc_type=doc_type_enum,
+            unit=unit,
+            year=year,
+        )
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid document tags: {exc}",
+        ) from exc
+
+    if file.filename is None or not file.filename.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file must have a filename.",
+        )
+    raw_filename = file.filename.strip()
+    if len(raw_filename) > 255:
+        raise HTTPException(
+            status_code=400,
+            detail="Filename is too long (maximum 255 characters).",
+        )
+    if "\\" in raw_filename:
+        raise HTTPException(
+            status_code=400,
+            detail="Filename must not contain backslashes.",
+        )
+    if "\0" in raw_filename:
+        raise HTTPException(
+            status_code=400,
+            detail="Filename contains invalid characters.",
+        )
+
+    basename = os.path.basename(raw_filename)
+    if not basename or basename in {".", ".."}:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid filename.",
+        )
+
+    suffix = Path(basename).suffix.lower()
+    if suffix not in {".pdf", ".docx"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Only .pdf and .docx documents are supported.",
+        )
+
+    stem = Path(basename).stem.strip(". ")
+    if not stem:
+        raise HTTPException(
+            status_code=400,
+            detail="Filename must have a name before the extension.",
+        )
+
+    sanitized_basename = f"{stem}{suffix}"
+
+    temp_dir: str | None = None
+    try:
+        temp_dir = tempfile.mkdtemp(prefix="academic_ingest_")
+        temp_path = Path(temp_dir) / sanitized_basename
+
+        max_bytes = settings.max_file_mb * 1024 * 1024
+        total_bytes = 0
+        chunk_size = 64 * 1024  # 64 KiB
+        with temp_path.open("wb") as out_stream:
+            while True:
+                chunk = file.file.read(chunk_size)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                        detail=(
+                            f"Uploaded file exceeds the maximum allowed "
+                            f"size of {settings.max_file_mb} MB."
+                        ),
+                    )
+                out_stream.write(chunk)
+
+        if total_bytes == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded file is empty (0 bytes).",
+            )
+
+        try:
+            ingestion_result = ingest_document(
+                path=temp_path,
+                tags=tags,
+                settings=settings,
+                use_cache=True,
+                force=False,
+            )
+        except IngestionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+        try:
+            index_result = index_pipeline.index_document(ingestion_result)
+        except RetrievalMissingApiKeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Gemini API key is not configured on the server.",
+            ) from exc
+        except RetrievalRateLimitError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Upstream embedding rate limit exceeded. Please try again later.",
+            ) from exc
+        except EmbeddingTimeoutError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="Upstream embedding service timed out.",
+            ) from exc
+        except (EmbeddingProviderError, RetrievalError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Upstream embedding provider encountered an error.",
+            ) from exc
+
+        return IngestResponse(
+            status=index_result.status,
+            source_file=index_result.source_file,
+            document_id=index_result.document_id,
+            chunks_indexed=index_result.chunks_indexed,
+            chunks_total=index_result.chunks_total,
+            replaced_chunks=index_result.replaced_chunks,
+            warnings=ingestion_result.warnings,
+        )
+    finally:
+        try:
+            file.file.close()
+        except Exception:
+            pass
+        if temp_dir is not None:
+            shutil.rmtree(temp_dir, ignore_errors=True)
