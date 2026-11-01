@@ -25,11 +25,10 @@ export function Header({ session, onLogout, activeTab, onTabChange }) {
 
           <div className="session-actions">
             {session.role === 'admin' && (
-              <nav className="tab-nav" role="tablist" aria-label="Faculty Navigation">
+              <nav className="tab-nav" aria-label="Faculty Navigation">
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'query'}
+                  aria-pressed={activeTab === 'query'}
                   className={`tab-button ${activeTab === 'query' ? 'active' : ''}`}
                   onClick={() => onTabChange('query')}
                 >
@@ -37,8 +36,7 @@ export function Header({ session, onLogout, activeTab, onTabChange }) {
                 </button>
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'upload'}
+                  aria-pressed={activeTab === 'upload'}
                   className={`tab-button ${activeTab === 'upload' ? 'active' : ''}`}
                   onClick={() => onTabChange('upload')}
                 >

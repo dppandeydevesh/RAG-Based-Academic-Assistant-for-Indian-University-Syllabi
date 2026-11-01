@@ -4,7 +4,7 @@ Date: 1 November 2026
 Branch: `codex/frontend`
 Baseline: `4f3a6a2` (Task 5 review completion)
 Author: Antigravity
-Review State: Ready for independent Codex review
+Review State: Independently reviewed with corrections; manual browser walkthrough remains unverified
 
 ---
 
@@ -154,7 +154,7 @@ Result: Clean.
 
 ### Created Files:
 - `frontend/vite.config.js`: Vite development proxy configuration for FastAPI backend.
-- `frontend/src/api.js`: Typed API client for FastAPI endpoints with `ApiError` mapping.
+- `frontend/src/api.js`: API client for FastAPI endpoints with `ApiError` mapping.
 - `frontend/src/session.js`: `sessionStorage` manager for JWT tokens and user metadata.
 - `frontend/src/App.jsx`: Main React application component.
 - `frontend/src/components/Header.jsx`: Application header with user greeting, role badge, and navigation tabs.
@@ -177,8 +177,8 @@ Result: Clean.
 ## 4. Key Architectural & Provenance Decisions
 
 1. **Zero New Runtime Dependencies**: Used Vite's built-in JSX handling, React 19 hooks, and Node 25's built-in `node:test` runner. No heavy external state managers, UI component libraries, or testing frameworks were added.
-2. **Session Storage Security**: Access tokens are held exclusively in `sessionStorage` (cleared when browser tab closes) and never persisted in `localStorage` or cookies. Passwords are never stored in memory or on disk.
-3. **Strict Role Separation**: `AdminUploadView` is gated conditionally on `session.role === 'admin'`. A student user is never served or shown the upload form. Even if an upload request is forced, the backend's `require_admin` dependency rejects it with HTTP 403.
+2. **Session Storage Security**: Access tokens are held exclusively in `sessionStorage` (cleared when browser tab closes) and never persisted in `localStorage` or cookies. Passwords are held in form/request memory during sign-in and are never persisted to browser storage.
+3. **Strict Role Separation**: `AdminUploadView` is gated conditionally on `session.role === 'admin'`. The UI hides the upload form for student sessions; the shared frontend bundle still contains its code. Backend authorization is the security boundary. Even if an upload request is forced, the backend's `require_admin` dependency rejects it with HTTP 403.
 4. **Provenance Honesty**: Citations explicitly label physical PDF page numbers versus DOCX logical section breaks. Snippets are displayed verbatim from stored chunk text. No synthetic links or page numbers are generated.
 5. **Exact Refusal Display**: When the backend returns `Not found in the provided sources`, the UI renders this exact refusal notice prominently without appending unverified chatbot advice.
 
@@ -191,3 +191,18 @@ Result: Clean.
 3. Inspect `frontend/src/components/CitationList.jsx` for exact provenance labeling.
 4. Inspect `frontend/src/components/AdminUploadView.jsx` and `frontend/src/App.jsx` for role gating.
 5. Verify that no secrets, caches, database files, `dist/`, or `node_modules/` are staged.
+
+
+## Codex independent review follow-up
+
+- Fixed the upload subject default when subjects arrive after the component mounts; empty subject lists now have an explicit disabled placeholder.
+- Clear the previous query result before sending a follow-up so a failed request cannot display a stale answer. Preserve answer line breaks.
+- Restricted citation display to provenance fields; removed retrieval-score assumptions that could crash rendering when optional scores are absent. DOCX citations say logical page, and unassigned units are explicit.
+- Added subject loading feedback, ordinary keyboard-accessible navigation buttons, narrow-screen wrapping, and user-facing copy without backend implementation details.
+- Corrected the smoke guide: `GENERATION_PROVIDER=fake`, generate the sample first, omit whole-file unit assertions for the two-unit fixture, ask about actual CampusLab content, and reload after manipulating sessionStorage. A forced fake refusal is labeled as such.
+- Added four actual JSX render checks for citation escaping/provenance without scores, upload subject selection/empty state, and student navigation. These do not simulate browser interactions.
+- Added `frontend/scripts/http_smoke.py`: isolated temporary accounts and storage, loopback processes with deterministic providers, and process cleanup. Verified HTML/subjects through Vite, both login roles, admin upload, student upload 403, supported sample answer with PDF page/unit/snippet provenance, forced fake refusal, and invalid-token 401.
+- Independent backend verification: 199 passed, 1 deselected; OCR: 1 passed, 199 deselected; Ruff checks and format passed on 70 backend/sample files. Upstream six deprecation warnings remain.
+- Manual visual/keyboard interaction and browser storage behavior remain unverified: local browser control is disabled in the desktop environment. HTTP proxy checks and static component renders are narrower evidence.
+
+- Final frontend checks after review corrections: `make frontend-install` passed; `npm test --prefix frontend`: 16 passed; `make frontend-build`, script Ruff check/format, and `git diff --check` passed.

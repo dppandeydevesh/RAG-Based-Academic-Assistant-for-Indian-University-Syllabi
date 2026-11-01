@@ -20,6 +20,7 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
 
     setLoading(true);
     setError(null);
+    setResult(null);
 
     const payload = {
       query: query.trim(),
@@ -52,7 +53,7 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
 
   return (
     <section className="card query-card" aria-labelledby="query-heading">
-      <p className="eyebrow">GROUNDED RETRIEVAL &amp; GENERATION</p>
+      <p className="eyebrow">COURSE QUESTIONS</p>
       <h2 id="query-heading">Ask an Academic Question</h2>
       <p className="intro-text">
         Queries are matched against ingested university course syllabi, notes, and past examination papers.
@@ -98,7 +99,7 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
             id="query-textarea"
             rows="3"
             required
-            placeholder="e.g. What is normal distribution in engineering mathematics?"
+            placeholder="e.g. What is the primary key of Student in CampusLab?"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             disabled={loading}
@@ -106,7 +107,7 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
         </div>
 
         <button type="submit" className="button button-primary" disabled={loading || !query.trim()}>
-          {loading ? 'Searching Sources & Generating Answer...' : 'Ask Question'}
+          {loading ? 'Searching course sources...' : 'Ask Question'}
         </button>
       </form>
 
@@ -118,7 +119,7 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
 
       {loading && (
         <div className="loading-state" aria-busy="true" aria-live="polite">
-          <p>Retrieving evidence from vector store and generating citation-grounded response...</p>
+          <p>Searching your course sources. Please wait for an answer.</p>
         </div>
       )}
 

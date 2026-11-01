@@ -102,20 +102,24 @@ Last updated: 1 November 2026 (Asia/Kolkata).
   - Task 5 implementation report written to `docs/antigravity-task-5-report.md`.
 - Implemented Task 6 (student and faculty/admin frontend):
   - Configured Vite development proxy in `frontend/vite.config.js` routing same-origin paths (`/auth`, `/login`, `/subjects`, `/ask`, `/ingest`) to `http://127.0.0.1:8000` (configurable via `BACKEND_URL` / `VITE_BACKEND_URL`).
-  - Implemented typed API client (`frontend/src/api.js`) and `ApiError` class with FastAPI error detail extraction, covering public `/subjects`, `/auth/login`, and protected `/ask` and `/ingest`.
+  - Implemented API client (`frontend/src/api.js`) and `ApiError` class with FastAPI error detail extraction, covering public `/subjects`, `/auth/login`, and protected `/ask` and `/ingest`.
   - Implemented session storage manager (`frontend/src/session.js`) storing JWT access tokens in `sessionStorage` only, never persisting passwords, and clearing on logout or HTTP 401.
   - Implemented student query interface (`frontend/src/components/StudentQueryView.jsx`): query input, optional subject and unit filters, verbatim answer rendering, exact refusal notice `Not found in the provided sources` without ungrounded additions, and verified citation accordion (`frontend/src/components/CitationList.jsx`) explicitly distinguishing `pdf_page` (physical PDF) from `docx_logical` (DOCX logical section break). Never synthesizes links or fake page numbers.
   - Implemented faculty/admin ingestion interface (`frontend/src/components/AdminUploadView.jsx`): restricted strictly to `admin` role (never rendered for students), file picker (`.pdf`, `.docx`), subject, document type (`notes`, `syllabus`, `pyq`, `manual`), optional unit and year, outcome card with status badge, chunk counts, warnings, and sanitized filename (no internal server paths displayed).
   - Added 12 deterministic unit tests in `frontend/test/api.test.js` using Node's built-in `node --test` runner without adding new dependencies; added `npm test` script.
   - Updated `frontend/README.md` with architecture documentation and a 6-step local synthetic smoke-test guide.
   - Verification: `npm test` in frontend: **12 passed, 0 failed** in 36ms; `make frontend-build`: passed (23 modules); backend `make test`: **199 passed**, 1 deselected; `make test-ocr`: **1 passed**; `make lint` and `git diff --check`: passed.
+  - After review fixes: `make frontend-install`, `npm test --prefix frontend` (**16 passed**), `make frontend-build`, script Ruff checks, and `git diff --check` passed.
+  - Codex independently verified the isolated Vite/FastAPI HTTP flow with synthetic material and fake providers, and added four JSX render regression checks. See the report for limits and review corrections.
   - Task 6 implementation report written to `docs/antigravity-task-6-report.md`.
 
 ## In progress
 
-- Task 6 is implemented on local branch `codex/frontend` at base commit `4f3a6a2`; stopping for independent Codex review.
+- Task 6 implementation and independent source/HTTP review are complete locally on `codex/frontend`; review fixes address delayed subject loading, stale answers, citation rendering, and smoke-guide accuracy. Manual browser acceptance remains pending.
 
 ## Blocked / not verified
+
+- Task 6 manual browser visual/keyboard/session walkthrough is not verified: local browser control is disabled. Independent component renders and isolated FastAPI/Vite HTTP smoke checks passed; these do not establish full browser acceptance.
 
 - Rechecked GitHub access on 1 November: the connector reports `push=false`; local `gh` is signed in as `PrakharD2309` with `viewerPermission=READ`. Publication requires collaborator write access or authentication as an authorized account. No branch push, PR creation, or merge has been performed.
 - Cross-encoder reranking, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
@@ -128,5 +132,5 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 ## Next
 
-- Independent Codex review of Task 6 on local branch `codex/frontend`.
+- Complete manual browser acceptance using `frontend/README.md`, then Task 7 reranking and evaluation harness per `docs/next-milestone.md`.
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.

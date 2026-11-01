@@ -14,7 +14,7 @@ export function CitationList({ citations }) {
     <div className="citations-container">
       <details open className="citations-details">
         <summary className="citations-summary">
-          <strong>Verified Source Citations ({citations.length})</strong>
+          <strong>Source Citations ({citations.length})</strong>
         </summary>
         <div className="citations-list" role="list">
           {citations.map((c, idx) => {
@@ -22,10 +22,10 @@ export function CitationList({ citations }) {
               c.page_kind === 'pdf_page'
                 ? `Page ${c.page} (physical PDF)`
                 : c.page_kind === 'docx_logical'
-                ? `Section Break ${c.page} (DOCX logical page — not verified physical page)`
+                ? `Logical page ${c.page} (DOCX logical page — not verified physical page)`
                 : `Page ${c.page} (${c.page_kind})`;
 
-            const unitLabel = c.unit !== null && c.unit !== undefined ? `Unit ${c.unit}` : 'General';
+            const unitLabel = c.unit !== null && c.unit !== undefined ? `Unit ${c.unit}` : 'Unit not assigned';
 
             return (
               <article key={c.chunk_id || idx} className="citation-card" role="listitem">
@@ -39,13 +39,7 @@ export function CitationList({ citations }) {
                   </div>
                 </div>
                 <blockquote className="citation-snippet">“{c.snippet}”</blockquote>
-                {(c.dense_score !== null || c.bm25_score !== null || c.score !== null) && (
-                  <footer className="citation-scores">
-                    {c.score !== null && <span>RRF Score: {c.score.toFixed(4)}</span>}
-                    {c.dense_score !== null && <span>Dense Score: {c.dense_score.toFixed(4)}</span>}
-                    {c.bm25_score !== null && <span>BM25 Score: {c.bm25_score.toFixed(4)}</span>}
-                  </footer>
-                )}
+
               </article>
             );
           })}

@@ -94,6 +94,8 @@ export function App() {
           </div>
         )}
 
+        {subjectsLoading && <p role="status">Loading course subjects...</p>}
+
         {subjectsError && (
           <div className="alert alert-error subjects-alert" role="alert">
             <span>{subjectsError}</span>
@@ -132,7 +134,7 @@ export function App() {
           <p>
             GLA University B.Tech Major Project · Target Submission: 30 November 2026.
             <br />
-            Deterministic plain Python FastAPI backend + React/Vite frontend. All answers strictly grounded in provided sources.
+            Answers use the supplied course sources. Check the cited passages before relying on an answer.
           </p>
         </footer>
       </main>

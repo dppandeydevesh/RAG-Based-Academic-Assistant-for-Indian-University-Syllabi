@@ -63,11 +63,7 @@ export function LoginView({ onLogin, loading, error }) {
       </form>
 
       <aside className="note-card">
-        <p className="badge">ACADEMIC VIVA &amp; SECURITY NOTE</p>
-        <p>
-          User accounts are provisioned via the local CLI: <code>academic-auth create-user</code>. Passwords use memory-hard
-          Argon2id hashes in SQLite; JWT access tokens are held in <code>sessionStorage</code> only and cleared on logout.
-        </p>
+        <p>Need an account? Ask your faculty administrator to create one.</p>
       </aside>
     </section>
   );

@@ -10,6 +10,7 @@ import { ingestDocument, ApiError } from '../api.js';
 export function AdminUploadView({ token, subjects, onAuthExpired }) {
   const [file, setFile] = useState(null);
   const [subject, setSubject] = useState(subjects[0] || '');
+  const activeSubject = subjects.includes(subject) ? subject : (subjects[0] || '');
   const [docType, setDocType] = useState('notes');
   const [unit, setUnit] = useState('');
   const [year, setYear] = useState('');
@@ -19,7 +20,7 @@ export function AdminUploadView({ token, subjects, onAuthExpired }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!file || !subject || !docType) return;
+    if (!file || !activeSubject || !docType) return;
 
     setLoading(true);
     setError(null);
@@ -27,7 +28,7 @@ export function AdminUploadView({ token, subjects, onAuthExpired }) {
 
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('subject', subject);
+    formData.append('subject', activeSubject);
     formData.append('doc_type', docType);
 
     if (unit) {
@@ -67,10 +68,10 @@ export function AdminUploadView({ token, subjects, onAuthExpired }) {
         <p className="eyebrow">FACULTY &amp; CURRICULUM MANAGEMENT</p>
         <span className="role-badge role-admin">Admin Only</span>
       </div>
-      <h2 id="upload-heading">Document Ingestion Pipeline</h2>
+      <h2 id="upload-heading">Upload Course Documents</h2>
       <p className="intro-text">
         Upload university syllabus, lecture notes, or past examination papers (PDF or DOCX). Uploaded documents are
-        validated, chunked, embedded, and indexed for student retrieval.
+        processed and made available for student questions.
       </p>
 
       <form onSubmit={handleSubmit} className="form upload-form">
@@ -92,10 +93,11 @@ export function AdminUploadView({ token, subjects, onAuthExpired }) {
             <select
               id="upload-subject-select"
               required
-              value={subject}
+              value={activeSubject}
               onChange={(e) => setSubject(e.target.value)}
-              disabled={loading}
+              disabled={loading || subjects.length === 0}
             >
+              {subjects.length === 0 && <option value="">No subjects available</option>}
               {subjects.map((sub) => (
                 <option key={sub} value={sub}>
                   {sub}
@@ -154,9 +156,9 @@ export function AdminUploadView({ token, subjects, onAuthExpired }) {
         <button
           type="submit"
           className="button button-primary"
-          disabled={loading || !file || !subject || !docType}
+          disabled={loading || !file || !activeSubject || !docType}
         >
-          {loading ? 'Uploading, Extracting & Indexing...' : 'Upload and Index Document'}
+          {loading ? 'Processing document...' : 'Upload Document'}
         </button>
       </form>
 
@@ -168,7 +170,7 @@ export function AdminUploadView({ token, subjects, onAuthExpired }) {
 
       {loading && (
         <div className="loading-state" aria-busy="true" aria-live="polite">
-          <p>Processing upload: extracting text, chunking with unit tags, computing embeddings, and updating Qdrant index...</p>
+          <p>Processing your document. Please wait for the upload result.</p>
         </div>
       )}
 
@@ -182,11 +184,6 @@ export function AdminUploadView({ token, subjects, onAuthExpired }) {
           <dl className="result-details">
             <dt>Source Document:</dt>
             <dd>📄 {result.source_file}</dd>
-
-            <dt>Document ID:</dt>
-            <dd>
-              <code>{result.document_id}</code>
-            </dd>
 
             <dt>Indexed Chunks:</dt>
             <dd>
