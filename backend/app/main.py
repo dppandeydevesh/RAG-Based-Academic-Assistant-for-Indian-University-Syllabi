@@ -2,7 +2,16 @@
 
 from fastapi import FastAPI
 
-app = FastAPI(title="G62 Academic Assistant", version="0.1.0")
+from app.api.routes import router as api_router
+
+app = FastAPI(
+    title="G62 Academic Assistant",
+    version="0.2.0",
+    description="Local academic RAG assistant for Indian university syllabi.",
+)
+
+# Mount local API routes for /subjects and /ask
+app.include_router(api_router)
 
 
 @app.get("/health")
