@@ -72,6 +72,10 @@ class EmbeddingClient(ABC):
         results = self.embed_texts([query], task=EmbeddingTask.QUERY)
         return results[0]
 
+    def close(self) -> None:
+        """Release provider resources when the implementation owns any."""
+        return None
+
 
 class VectorStore(ABC):
     """Abstract interface for local vector storage and similarity search."""

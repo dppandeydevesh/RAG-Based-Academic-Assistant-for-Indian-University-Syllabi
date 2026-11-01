@@ -5,7 +5,8 @@ the brief; the items below are not implemented in this checkpoint.
 
 The team is splitting implementation across contributors and reviewing/merging
 GitHub PRs. On 1 November the user confirmed that we will implement all modules
-locally and prepare role-based handoffs for teammates. The checkout is connected to the shared
+locally, use Antigravity for bounded work with Codex review, and prepare role-based
+handoffs for teammates. The checkout is connected to the shared
 remote and based on its latest fetched `main`. Submit the foundation/ingestion PR
 only when the user requests publication. The 25 October target below has elapsed;
 as of 1 November this remains the next core milestone. The plan was presented

@@ -1,15 +1,15 @@
 # Antigravity Task 1 Implementation Report: Cached Embeddings & Persistent Indexing
 
-Date: 1 November 2026  
-Branch: `codex/indexing-foundation`  
-Baseline: `3f13ce4`  
-Author: Antigravity  
-Review status: Pending independent review by Codex. Do not treat this report as Codex review or verification.
+Date: 1 November 2026
+Branch: `codex/indexing-foundation`
+Baseline: `3f13ce4`
+Author: Antigravity
+Codex review: Completed locally on 1 November 2026; see section 5 for corrections and independent verification.
 
 ### Local Conventional Commits
 - `3fe60fd`: `feat(retrieval): implement typed embedding clients, persistent disk cache, and error paths`
 - `f2a0310`: `feat(indexing): add Qdrant local store, SQLite manifests, and indexing pipeline`
-- `bcd5abb`: `docs: record Task 1 decisions, update status, and add completion report`
+- `8ad6b43`: `docs: record Task 1 decisions, update status, and add completion report`
 
 ---
 
@@ -24,7 +24,7 @@ In accordance with `docs/antigravity-handoff.md` (Task 1) and `AGENTS.md`:
    - `SearchResult` and `VectorFilter` typed models preserving chunk provenance (`source_file`, `page`, `page_kind`, `extraction`, `unit`, `topic`).
 
 2. **Embedding Providers & Error Handling**:
-   - **Gemini (`backend/app/retrieval/gemini.py`)**: REST API client calling `models/{model}:batchEmbedContents`. Configured with model `text-embedding-004` (dim 768). Task types mapped to `RETRIEVAL_DOCUMENT` and `RETRIEVAL_QUERY`. Implements bounded retries (3) with exponential backoff on transient errors (HTTP 429, 500, 502, 503, 504, connection/read timeouts). Raises actionable errors (`MissingApiKeyError`, `RateLimitError`, `EmbeddingTimeoutError`, `EmbeddingProviderError`). Header-based authentication (`x-goog-api-key`); never logs or formats secrets.
+   - **Gemini (`backend/app/retrieval/gemini.py`)**: REST API client calling `models/{model}:batchEmbedContents`. Configured with model `gemini-embedding-001` (dim 768). Task types mapped to `RETRIEVAL_DOCUMENT` and `RETRIEVAL_QUERY`. Implements bounded retries (3) with exponential backoff on transient errors (HTTP 429, 500, 502, 503, 504, connection/read timeouts). Raises actionable errors (`MissingApiKeyError`, `RateLimitError`, `EmbeddingTimeoutError`, `EmbeddingProviderError`). Header-based authentication (`x-goog-api-key`); never logs or formats secrets.
    - **BGE (`backend/app/retrieval/bge.py`)**: Optional local fallback via `sentence-transformers` for `BAAI/bge-small-en-v1.5` (dim 384). Applies BAAI query instruction prefix (`Represent this sentence for searching relevant passages: `) to queries; passages receive raw text. Dependency is lazy-loaded; raises clear actionable instructions (`uv sync --extra bge`) if optional package is absent.
    - **Fake (`backend/app/retrieval/fake.py`)**: Deterministic L2-normalized pseudo-embeddings for offline testing without credentials or network dependencies.
    - **Errors (`backend/app/retrieval/errors.py`)**: Clean hierarchy rooted at `RetrievalError`.
@@ -36,17 +36,17 @@ In accordance with `docs/antigravity-handoff.md` (Task 1) and `AGENTS.md`:
 4. **Local Qdrant Vector Store (`backend/app/retrieval/qdrant.py`)**:
    - Embedded local mode (`qdrant-client` path persistence at `data/qdrant`).
    - Maps 64-char SHA chunk IDs to deterministic RFC 4122 UUIDs (`uuid.uuid5(uuid.NAMESPACE_URL, "urn:academic-chunk:" + chunk_id)`).
-   - Validates vector dimensions and distance metric (`Cosine`) on opening existing collections, raising `IndexIncompatibilityError` on mismatch.
+   - Validates vector dimensions on opening existing collections, raising `IndexIncompatibilityError` on mismatch. SQLite also validates provider/model identity.
    - Stores full chunk payload and enables filtered similarity search across `subject`, `doc_type`, `unit`, `year`, and `source_file`.
-   - Supports atomic deletion of obsolete chunk IDs on document replacement.
+   - Supports deletion of obsolete chunk IDs on document replacement.
 
 5. **SQLite Manifests & Idempotent Indexing Pipeline (`backend/app/retrieval/manifest.py`, `backend/app/retrieval/indexer.py`)**:
    - SQLite store at `data/metadata.sqlite3` with WAL mode.
    - `index_metadata` verifies index compatibility across process restarts.
-   - `document_manifests` tracks documents by logical replacement key `sha256(source_file, subject, doc_type, unit)` separately from `content_sha256`.
+   - `document_manifests` tracks documents by logical replacement key `sha256(source_file, subject, doc_type, unit, year)` separately from `content_sha256`.
    - **Idempotent indexing**: Unchanged files (`content_sha256` and `document_id` match) skip embedding calls and vector upserts completely (`status="unchanged"`).
-   - **Document replacement**: When an updated file is indexed, new vectors are inserted, SQLite manifest updated, and obsolete chunk IDs from the prior version are deleted from Qdrant.
-   - **Failure resilience**: Qdrant upserts precede SQLite manifest commits. Vector failures abort before manifest finalization, preventing valid existing manifest state corruption.
+   - **Document replacement**: New vectors are inserted, SQLite journals obsolete chunk IDs as `cleanup_pending`, Qdrant removes the old chunks, then SQLite marks the manifest indexed. Index/search/status retries interrupted cleanup.
+   - **Failure resilience**: A Qdrant upsert failure leaves the previous SQLite manifest untouched. A manifest write failure triggers best-effort rollback of newly added points.
 
 6. **Local Indexing CLI (`backend/app/retrieval/cli.py`)**:
    - `python -m app.retrieval.cli index <path> [--force] [--no-cache]`
@@ -290,3 +290,24 @@ All checks passed!
 3. **No Generation or Auth**: LLM generation (`LLMClient`), citation verification, `/ask` HTTP endpoint, JWT authentication, and UI were not implemented in this task.
 4. **Local Concurrency**: Local Qdrant embedded mode locks its data directory to a single owning process. Multi-process concurrent write access requires a standalone Qdrant instance or a backend write lock if exposed beyond local CLI.
 5. **Awaiting Review**: Stopped at Task 1 boundary as instructed. No branch push or merge has been performed.
+
+## 5. Independent review follow-up (Codex, 1 November 2026)
+
+The initial Antigravity change used the retired `text-embedding-004` default. Codex checked Google's
+current model and REST reference and corrected the configured/default model to `gemini-embedding-001`.
+The Gemini provider test now checks the model path, task type, and requested output dimension. Google
+lists `gemini-embedding-001` as the stable text embedding model and documents `batchEmbedContents`;
+the implementation still has no live credential/API verification. CLI `search` and `status` now check
+SQLite model compatibility before operating on an index, with a regression test for a changed model
+that retains the same vector dimension.
+
+Codex also added finite-value and dimension validation for returned embeddings, closed owned HTTP
+clients, distinguished PYQs by year in their replacement key, and added a SQLite cleanup journal.
+If deleting obsolete Qdrant points fails, the manifest stays `cleanup_pending`; a later index, search,
+or status command retries the idempotent deletion before proceeding. If a manifest write fails after
+upsert, indexing attempts to remove only newly added points. A separate stable key is still needed
+for two distinct input files that share the same display filename and tags.
+
+After these review fixes, Codex independently ran `make test` (86 passed, 1 deselected),
+`make test-ocr` (1 passed), `make lint` (passed), and `git diff --check` (passed). No live provider
+call or semantic retrieval evaluation has been performed.

@@ -1,6 +1,7 @@
 """Local BGE embeddings via optional sentence-transformers dependency."""
 
 import logging
+import math
 from collections.abc import Sequence
 from typing import Any
 
@@ -77,7 +78,14 @@ class BGEEmbeddingClient(EmbeddingClient):
             # embeddings can be numpy array or list of arrays
             results: list[list[float]] = []
             for emb in embeddings:
-                results.append([float(x) for x in emb])
+                vector = [float(x) for x in emb]
+                if len(vector) != self.dimension or not all(math.isfinite(x) for x in vector):
+                    raise EmbeddingProviderError(
+                        f"BGE returned an invalid vector; expected {self.dimension} finite values."
+                    )
+                results.append(vector)
             return results
+        except EmbeddingProviderError:
+            raise
         except Exception as exc:
             raise EmbeddingProviderError(f"Failed to generate BGE embeddings: {exc}") from exc

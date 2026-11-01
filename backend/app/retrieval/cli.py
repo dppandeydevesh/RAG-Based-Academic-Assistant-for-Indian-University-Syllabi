@@ -18,7 +18,7 @@ from app.retrieval.factory import (
     create_manifest_store,
     create_vector_store,
 )
-from app.retrieval.indexer import IndexPipeline
+from app.retrieval.indexer import IndexPipeline, recover_pending_cleanup
 
 
 def _handle_index(args: argparse.Namespace, settings: Settings) -> int:
@@ -58,6 +58,7 @@ def _handle_index(args: argparse.Namespace, settings: Settings) -> int:
         print(json.dumps(summary, indent=2))
         return 0
     finally:
+        embedding_client.close()
         vector_store.close()
         manifest_store.close()
 
@@ -65,8 +66,15 @@ def _handle_index(args: argparse.Namespace, settings: Settings) -> int:
 def _handle_search(args: argparse.Namespace, settings: Settings) -> int:
     embedding_client = create_embedding_client(settings)
     vector_store = create_vector_store(settings)
+    manifest_store = create_manifest_store(settings)
 
     try:
+        manifest_store.validate_or_set_index_compatibility(
+            provider=embedding_client.provider,
+            model=embedding_client.model_name,
+            dimension=embedding_client.dimension,
+        )
+        recover_pending_cleanup(manifest_store, vector_store)
         query_vector = embedding_client.embed_query(args.query)
 
         filters = None
@@ -117,14 +125,23 @@ def _handle_search(args: argparse.Namespace, settings: Settings) -> int:
         )
         return 0
     finally:
+        embedding_client.close()
         vector_store.close()
+        manifest_store.close()
 
 
 def _handle_status(args: argparse.Namespace, settings: Settings) -> int:
+    embedding_client = create_embedding_client(settings, use_cache=False)
     vector_store = create_vector_store(settings)
     manifest_store = create_manifest_store(settings)
 
     try:
+        manifest_store.validate_or_set_index_compatibility(
+            provider=embedding_client.provider,
+            model=embedding_client.model_name,
+            dimension=embedding_client.dimension,
+        )
+        recover_pending_cleanup(manifest_store, vector_store)
         manifests = manifest_store.list_manifests()
         qdrant_count = vector_store.count()
         sqlite_chunk_count = manifest_store.count_chunks()
@@ -151,6 +168,7 @@ def _handle_status(args: argparse.Namespace, settings: Settings) -> int:
         print(json.dumps(info, indent=2))
         return 0
     finally:
+        embedding_client.close()
         vector_store.close()
         manifest_store.close()
 

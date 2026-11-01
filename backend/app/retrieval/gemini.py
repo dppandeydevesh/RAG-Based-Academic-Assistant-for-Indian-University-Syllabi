@@ -1,6 +1,7 @@
 """Gemini embedding client using REST API with bounded retries and exponential backoff."""
 
 import logging
+import math
 import random
 import time
 from collections.abc import Sequence
@@ -26,7 +27,7 @@ class GeminiEmbeddingClient(EmbeddingClient):
     def __init__(
         self,
         api_key: str | None,
-        model_name: str = "text-embedding-004",
+        model_name: str = "gemini-embedding-001",
         dimension: int = 768,
         timeout: float = 30.0,
         max_retries: int = 3,
@@ -38,6 +39,7 @@ class GeminiEmbeddingClient(EmbeddingClient):
         self._timeout = timeout
         self._max_retries = max_retries
         self._client = client
+        self._owns_client = client is None
 
     @property
     def provider(self) -> str:
@@ -54,7 +56,14 @@ class GeminiEmbeddingClient(EmbeddingClient):
     def _get_client(self) -> httpx.Client:
         if self._client is not None:
             return self._client
-        return httpx.Client(timeout=self._timeout)
+        self._client = httpx.Client(timeout=self._timeout)
+        return self._client
+
+    def close(self) -> None:
+        """Close the reusable HTTP client when this instance created it."""
+        if self._owns_client and self._client is not None:
+            self._client.close()
+            self._client = None
 
     def embed_texts(
         self,
@@ -123,6 +132,16 @@ class GeminiEmbeddingClient(EmbeddingClient):
                             raise EmbeddingProviderError(
                                 f"Invalid embedding vector returned: expected {self._dimension} "
                                 f"floats, got {actual_len}."
+                            )
+                        if not all(
+                            isinstance(v, (int, float))
+                            and not isinstance(v, bool)
+                            and math.isfinite(v)
+                            for v in values
+                        ):
+                            raise EmbeddingProviderError(
+                                "Gemini API returned an embedding containing invalid "
+                                "numeric values."
                             )
                         results.append([float(v) for v in values])
                     return results

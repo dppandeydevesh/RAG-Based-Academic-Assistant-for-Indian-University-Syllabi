@@ -5,6 +5,7 @@ from pathlib import Path
 
 from app.ingestion.pipeline import write_result
 from app.retrieval.cli import main
+from app.retrieval.fake import FakeEmbeddingClient
 
 
 def test_cli_index_search_and_status(tmp_path: Path, make_ingestion_result, monkeypatch, capsys):
@@ -68,3 +69,32 @@ def test_cli_missing_file_returns_exit_2(tmp_path: Path, capsys):
     assert code == 2
     captured = capsys.readouterr()
     assert "Indexing command failed" in captured.err
+
+
+def test_cli_refuses_search_after_embedding_model_changes(
+    tmp_path: Path, make_ingestion_result, monkeypatch, capsys
+):
+    monkeypatch.setenv("QDRANT_PATH", str(tmp_path / "qdrant"))
+    monkeypatch.setenv("SQLITE_PATH", str(tmp_path / "manifest.sqlite3"))
+    monkeypatch.setenv("EMBEDDING_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "fake")
+    monkeypatch.setenv("GEMINI_EMBEDDING_DIM", "32")
+
+    result_path = tmp_path / "ingested.json"
+    write_result(make_ingestion_result(["A supported source passage"]), result_path)
+    assert main(["index", str(result_path)]) == 0
+    capsys.readouterr()
+
+    # Same dimension but a different model must be rejected before querying Qdrant.
+    monkeypatch.setattr(
+        "app.retrieval.cli.create_embedding_client",
+        lambda settings, use_cache=True: FakeEmbeddingClient(
+            dimension=32, model_name="different-model"
+        ),
+    )
+    assert main(["search", "supported passage"]) == 2
+    assert "different-model" in capsys.readouterr().err
+
+    # Status must enforce the same compatibility check as indexing and searching.
+    assert main(["status"]) == 2
+    assert "different-model" in capsys.readouterr().err

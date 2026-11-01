@@ -27,6 +27,7 @@ class DocumentManifest(BaseModel):
     document_id: str
     content_sha256: str
     chunk_ids: list[str]
+    pending_delete_ids: list[str] = Field(default_factory=list)
     chunk_count: int = Field(ge=0)
     indexed_at: str
     embedding_provider: str
@@ -77,6 +78,7 @@ class ManifestStore:
                     document_id TEXT NOT NULL,
                     content_sha256 TEXT NOT NULL,
                     chunk_ids TEXT NOT NULL,
+                    pending_delete_ids TEXT NOT NULL DEFAULT '[]',
                     chunk_count INTEGER NOT NULL,
                     indexed_at TEXT NOT NULL,
                     embedding_provider TEXT NOT NULL,
@@ -86,6 +88,12 @@ class ManifestStore:
                 );
                 """
             )
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(document_manifests)")}
+            if "pending_delete_ids" not in columns:
+                conn.execute(
+                    "ALTER TABLE document_manifests ADD COLUMN "
+                    "pending_delete_ids TEXT NOT NULL DEFAULT '[]'"
+                )
             conn.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_manifest_doc_id
@@ -151,6 +159,7 @@ class ManifestStore:
                 "source_file": source_file,
                 "subject": tags.subject,
                 "unit": tags.unit,
+                "year": tags.year,
             },
             sort_keys=True,
         )
@@ -179,6 +188,7 @@ class ManifestStore:
             document_id=row["document_id"],
             content_sha256=row["content_sha256"],
             chunk_ids=json.loads(row["chunk_ids"]),
+            pending_delete_ids=json.loads(row["pending_delete_ids"]),
             chunk_count=row["chunk_count"],
             indexed_at=row["indexed_at"],
             embedding_provider=row["embedding_provider"],
@@ -199,6 +209,7 @@ class ManifestStore:
         model: str,
         dimension: int,
         status: str = "indexed",
+        pending_delete_ids: Sequence[str] = (),
     ) -> DocumentManifest:
         """Insert or replace a document manifest entry in SQLite."""
         now = datetime.now(UTC).isoformat()
@@ -213,6 +224,7 @@ class ManifestStore:
             document_id=document_id,
             content_sha256=content_sha256,
             chunk_ids=chunk_ids_list,
+            pending_delete_ids=list(pending_delete_ids),
             chunk_count=len(chunk_ids_list),
             indexed_at=now,
             embedding_provider=provider,
@@ -227,10 +239,10 @@ class ManifestStore:
                 """
                 INSERT OR REPLACE INTO document_manifests (
                     replacement_key, source_file, subject, doc_type, unit, year,
-                    document_id, content_sha256, chunk_ids, chunk_count,
+                    document_id, content_sha256, chunk_ids, pending_delete_ids, chunk_count,
                     indexed_at, embedding_provider, embedding_model,
                     embedding_dimension, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     manifest.replacement_key,
@@ -242,6 +254,7 @@ class ManifestStore:
                     manifest.document_id,
                     manifest.content_sha256,
                     json.dumps(manifest.chunk_ids),
+                    json.dumps(manifest.pending_delete_ids),
                     manifest.chunk_count,
                     manifest.indexed_at,
                     manifest.embedding_provider,
@@ -251,6 +264,17 @@ class ManifestStore:
                 ),
             )
         return manifest
+
+    def complete_pending_deletes(self, replacement_key: str) -> None:
+        """Mark a replacement complete after Qdrant removed its obsolete chunks."""
+        conn = self._get_conn()
+        with conn:
+            conn.execute(
+                """UPDATE document_manifests
+                   SET pending_delete_ids = '[]', status = 'indexed'
+                   WHERE replacement_key = ?""",
+                (replacement_key,),
+            )
 
     def delete_manifest(self, replacement_key: str) -> bool:
         """Remove a manifest entry by replacement key."""
@@ -280,6 +304,7 @@ class ManifestStore:
                     document_id=row["document_id"],
                     content_sha256=row["content_sha256"],
                     chunk_ids=json.loads(row["chunk_ids"]),
+                    pending_delete_ids=json.loads(row["pending_delete_ids"]),
                     chunk_count=row["chunk_count"],
                     indexed_at=row["indexed_at"],
                     embedding_provider=row["embedding_provider"],

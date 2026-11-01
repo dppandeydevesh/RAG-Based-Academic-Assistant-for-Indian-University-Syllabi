@@ -8,7 +8,7 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 - On 24 October, the user supplied the shared GitHub repository. Its `main` then contained initial commit `e07b1f4` and an introductory README. That project description is preserved in the expanded README.
 - On 1 November, refreshed `origin/main` at `ae18f3a`, which adds the team's CodeQL workflow. Our local feature branch now includes that shared history.
 - `origin` now points to `https://github.com/dppandeydevesh/RAG-Based-Academic-Assistant-for-Indian-University-Syllabi.git`.
-- The ingestion verification below used Python 3.13.9, Tesseract 5.5.1, and the committed Python/npm lockfiles on 23–24 October. The subsequent changes are documentation/whitespace and CodeQL configuration; ingestion code is unchanged.
+- The ingestion checkpoint was verified on Python 3.13.9 and Tesseract 5.5.1 on 23–24 October. The indexing feature below was implemented separately on 1 November; ingestion modules remain unchanged.
 - No faculty material, approved subject list, Gemini credentials, or reviewed evaluation questions have been supplied.
 
 ## Done
@@ -29,25 +29,22 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 - `make eval` returns exit 2 with an explicit not-implemented message; no evaluation metrics have been invented.
 - Implemented Task 1 (cached embeddings, Qdrant vector store, SQLite manifests, local indexing CLI):
   - Typed `EmbeddingClient` and `VectorStore` interfaces in `backend/app/retrieval/base.py`.
-  - Gemini embeddings (`text-embedding-004`, 768 dims) via REST API with 3 bounded retries and exponential backoff for HTTP 429/500/503 and timeouts; secret protection.
+  - Gemini embeddings (`gemini-embedding-001`, 768 dims) via REST API with 3 bounded retries and exponential backoff for HTTP 429/500/503 and timeouts; secret protection. Codex independently checked the current model identifier and corrected Antigravity's initial retired model default.
   - Optional local BGE embeddings (`BAAI/bge-small-en-v1.5`, 384 dims) via `sentence-transformers` with query instruction prefix.
   - Deterministic `FakeEmbeddingClient` for offline test suites.
   - Content-addressed disk cache (`data/cache/embeddings`) with atomic file writes and batching for cache misses.
   - Embedded local Qdrant persistence (`data/qdrant`) with RFC 4122 UUID5 chunk ID mapping, dimension verification, and metadata filtering.
-  - SQLite document manifests (`data/metadata.sqlite3`) tracking index metadata and documents by stable `replacement_key = sha256(source_file, subject, doc_type, unit)`.
+  - SQLite document manifests (`data/metadata.sqlite3`) tracking index metadata and documents by stable `replacement_key = sha256(source_file, subject, doc_type, unit, year)`.
   - Idempotent indexing: unchanged files skip embedding generation and vector upsert (`status="unchanged"`).
-  - Changed document replacement: updates SQLite manifest and removes obsolete chunks from Qdrant.
+  - Changed document replacement: journals obsolete chunk IDs in SQLite, removes them from Qdrant, and recovers interrupted cleanup before index, search, or status operations.
   - Local CLI (`academic-index` / `python -m app.retrieval.cli`) supporting `index`, `search`, and `status`.
-  - `make test`: **79 passed**, 1 deselected in 0.47s.
-  - `make test-ocr`: **1 passed** on local Tesseract image PDF.
-  - `make lint`: passed (Ruff check and format verified).
+  - Independent final `make test`: **86 passed**, 1 deselected. `make test-ocr`: **1 passed**. `make lint` and `git diff --check`: passed after Codex review fixes.
   - Synthetic end-to-end smoke check: indexed sample PDF (4 chunks), verified idempotent re-indexing skipped embedding calls, verified `--force` hit disk cache for all 4 vectors, verified filtered search by `--unit 1` returned exact matching chunks.
-  - Task 1 implementation report written to `docs/antigravity-task-1-report.md`.
+  - Task 1 implementation report written to `docs/antigravity-task-1-report.md`; it distinguishes Antigravity's implementation from Codex's review corrections.
 
 ## In progress
 
-- Branch `codex/indexing-foundation` contains the completed Task 1 implementation.
-- Antigravity has stopped at the Task 1 milestone boundary. Awaiting independent review and validation by Codex before proceeding to subsequent milestones.
+- Branch `codex/indexing-foundation` contains Antigravity's implementation and separate Codex review fixes. Task 1 is independently tested locally; no PR or publication has been performed.
 
 ## Blocked / not verified
 
@@ -56,9 +53,9 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 - DOCX pagination is logical, not verified physical pagination. OCR can misread unit labels; unresolved headings stay unassigned rather than guessed. Complex PDF layouts and mixed text/image pages require source QA.
 - Recorded test runs passed with upstream PyMuPDF SWIG and Starlette/httpx deprecation warnings. Python 3.11 and CI/Linux/CodeQL runs have not been verified in this session.
 - Real-corpus evaluation and live Gemini verification require authorized team/faculty material and credentials. Synthetic tests do not establish answer quality.
+- Replacement identity uses a display filename plus subject, document type, unit, and year. Distinct source files sharing all these values still collide; keep filenames unique until ingestion carries a separate stable source key.
 
 ## Next
 
-- Codex independent review and validation of Task 1 (`docs/antigravity-task-1-report.md`).
-- After review and approval, proceed to Task 2 (dense retrieval with subject/unit filters and structured generation/refusal pipeline).
+- Prepare Task 2 handoff for Antigravity: dense retrieval with subject/unit filters and structured generation/refusal, then independently review it.
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.

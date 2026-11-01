@@ -7,7 +7,7 @@ import pytest
 from app.ingestion.models import DocumentTags
 from app.retrieval.errors import IndexIncompatibilityError
 from app.retrieval.fake import FakeEmbeddingClient
-from app.retrieval.indexer import IndexPipeline
+from app.retrieval.indexer import IndexPipeline, recover_pending_cleanup
 from app.retrieval.manifest import ManifestStore
 from app.retrieval.qdrant import QdrantVectorStore
 
@@ -17,12 +17,12 @@ def test_manifest_store_compatibility_check(tmp_path: Path):
     store = ManifestStore(db_path)
     # First init records metadata
     store.validate_or_set_index_compatibility(
-        provider="gemini", model="text-embedding-004", dimension=768
+        provider="gemini", model="gemini-embedding-001", dimension=768
     )
 
     # Reopening with identical config passes
     store.validate_or_set_index_compatibility(
-        provider="gemini", model="text-embedding-004", dimension=768
+        provider="gemini", model="gemini-embedding-001", dimension=768
     )
 
     # Reopening with dimension mismatch raises
@@ -30,7 +30,7 @@ def test_manifest_store_compatibility_check(tmp_path: Path):
         IndexIncompatibilityError, match="dimension 768, but current configuration requires 384"
     ):
         store.validate_or_set_index_compatibility(
-            provider="gemini", model="text-embedding-004", dimension=384
+            provider="gemini", model="gemini-embedding-001", dimension=384
         )
 
     # Reopening with model mismatch raises
@@ -39,6 +39,16 @@ def test_manifest_store_compatibility_check(tmp_path: Path):
             provider="bge", model="bge-small-en-v1.5", dimension=768
         )
     store.close()
+
+
+def test_replacement_key_preserves_pyqs_from_different_years():
+    tags_2024 = DocumentTags(subject="Database Management Systems", doc_type="pyq", year=2024)
+    tags_2025 = DocumentTags(subject="Database Management Systems", doc_type="pyq", year=2025)
+
+    key_2024 = ManifestStore.compute_replacement_key("pyq.pdf", tags_2024)
+    key_2025 = ManifestStore.compute_replacement_key("pyq.pdf", tags_2025)
+
+    assert key_2024 != key_2025
 
 
 def test_index_pipeline_unchanged_document_skips_embedding_and_qdrant(
@@ -126,6 +136,66 @@ def test_index_pipeline_changed_document_replaces_obsolete_chunks(
     manifest.close()
 
 
+def test_failed_old_chunk_cleanup_is_journaled_and_recoverable(
+    tmp_path: Path, make_ingestion_result, monkeypatch
+):
+    qdrant = QdrantVectorStore(path=tmp_path / "qdrant", dimension=16)
+    manifest = ManifestStore(tmp_path / "manifest.sqlite3")
+    fake_client = FakeEmbeddingClient(dimension=16)
+    pipeline = IndexPipeline(qdrant, manifest, fake_client)
+
+    original = make_ingestion_result(["Old source passage"], source_file="notes.pdf")
+    updated = make_ingestion_result(["Updated source passage"], source_file="notes.pdf")
+    pipeline.index_document(original)
+
+    def fail_delete(chunk_ids):
+        raise RuntimeError("simulated Qdrant delete failure")
+
+    monkeypatch.setattr(qdrant, "delete_chunks", fail_delete)
+    with pytest.raises(RuntimeError, match="simulated Qdrant delete failure"):
+        pipeline.index_document(updated)
+
+    tags = pipeline._extract_document_tags(updated)
+    pending = manifest.get_manifest(manifest.compute_replacement_key("notes.pdf", tags))
+    assert pending is not None
+    assert pending.status == "cleanup_pending"
+    assert pending.pending_delete_ids == [chunk.id for chunk in original.chunks]
+    assert qdrant.count() == 2
+
+    monkeypatch.setattr(qdrant, "delete_chunks", QdrantVectorStore.delete_chunks.__get__(qdrant))
+    recover_pending_cleanup(manifest, qdrant)
+    recovered = manifest.get_manifest(pending.replacement_key)
+    assert recovered is not None
+    assert recovered.status == "indexed"
+    assert recovered.pending_delete_ids == []
+    assert qdrant.count() == 1
+
+    qdrant.close()
+    manifest.close()
+
+
+def test_manifest_failure_rolls_back_new_qdrant_points(
+    tmp_path: Path, make_ingestion_result, monkeypatch
+):
+    qdrant = QdrantVectorStore(path=tmp_path / "qdrant", dimension=16)
+    manifest = ManifestStore(tmp_path / "manifest.sqlite3")
+    fake_client = FakeEmbeddingClient(dimension=16)
+    pipeline = IndexPipeline(qdrant, manifest, fake_client)
+    result = make_ingestion_result(["Source passage"])
+
+    def fail_record(**kwargs):
+        raise RuntimeError("simulated SQLite manifest failure")
+
+    monkeypatch.setattr(manifest, "record_manifest", fail_record)
+    with pytest.raises(RuntimeError, match="simulated SQLite manifest failure"):
+        pipeline.index_document(result)
+
+    assert qdrant.count() == 0
+    assert manifest.list_manifests() == []
+    qdrant.close()
+    manifest.close()
+
+
 def test_indexing_failure_does_not_corrupt_manifest(tmp_path: Path, make_ingestion_result):
     qdrant = QdrantVectorStore(path=tmp_path / "qdrant", dimension=16)
     manifest = ManifestStore(tmp_path / "manifest.sqlite3")
@@ -162,7 +232,9 @@ def test_indexing_failure_does_not_corrupt_manifest(tmp_path: Path, make_ingesti
     manifest_a = manifest.get_manifest(
         manifest.compute_replacement_key(
             "doc_a.pdf",
-            DocumentTags(subject="Database Management Systems", doc_type="notes", unit=1),
+            DocumentTags(
+                subject="Database Management Systems", doc_type="notes", unit=1, year=2026
+            ),
         )
     )
     assert manifest_a is not None

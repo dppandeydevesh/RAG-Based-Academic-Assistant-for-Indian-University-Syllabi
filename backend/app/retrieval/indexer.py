@@ -12,6 +12,15 @@ from app.retrieval.manifest import DocumentManifest, ManifestStore
 logger = logging.getLogger(__name__)
 
 
+def recover_pending_cleanup(manifest_store: ManifestStore, vector_store: VectorStore) -> None:
+    """Retry Qdrant deletions recorded after a replacement interrupted cleanup."""
+    for manifest in manifest_store.list_manifests():
+        if not manifest.pending_delete_ids:
+            continue
+        vector_store.delete_chunks(manifest.pending_delete_ids)
+        manifest_store.complete_pending_deletes(manifest.replacement_key)
+
+
 class IndexingResult(BaseModel):
     """Execution report returned by the indexing pipeline."""
 
@@ -45,6 +54,7 @@ class IndexPipeline:
             model=self.embedding_client.model_name,
             dimension=self.embedding_client.dimension,
         )
+        recover_pending_cleanup(self.manifest_store, self.vector_store)
 
     def _extract_document_tags(self, result: IngestionResult) -> DocumentTags:
         if not result.chunks:
@@ -100,27 +110,35 @@ class IndexPipeline:
 
         # 4. Commit updated manifest to SQLite
         new_chunk_ids = [chunk.id for chunk in result.chunks]
-        self.manifest_store.record_manifest(
-            replacement_key=replacement_key,
-            source_file=result.source_file,
-            tags=tags,
-            document_id=result.document_id,
-            content_sha256=result.content_sha256,
-            chunk_ids=new_chunk_ids,
-            provider=self.embedding_client.provider,
-            model=self.embedding_client.model_name,
-            dimension=self.embedding_client.dimension,
-            status="indexed",
-        )
+        old_set = set(existing.chunk_ids) if existing is not None else set()
+        new_set = set(new_chunk_ids)
+        obsolete_ids = list(old_set - new_set)
+        try:
+            self.manifest_store.record_manifest(
+                replacement_key=replacement_key,
+                source_file=result.source_file,
+                tags=tags,
+                document_id=result.document_id,
+                content_sha256=result.content_sha256,
+                chunk_ids=new_chunk_ids,
+                pending_delete_ids=obsolete_ids,
+                provider=self.embedding_client.provider,
+                model=self.embedding_client.model_name,
+                dimension=self.embedding_client.dimension,
+                status="cleanup_pending" if obsolete_ids else "indexed",
+            )
+        except Exception:
+            # New points are idempotent; roll back only points that were not in the old version.
+            try:
+                self.vector_store.delete_chunks(list(new_set - old_set))
+            except Exception:
+                logger.exception("Failed to roll back new Qdrant points after manifest failure.")
+            raise
 
-        # 5. Clean up obsolete chunks from vector store if replacing an older version
-        replaced_count = 0
-        if existing is not None and existing.chunk_ids:
-            old_set = set(existing.chunk_ids)
-            new_set = set(new_chunk_ids)
-            obsolete_ids = list(old_set - new_set)
-            if obsolete_ids:
-                replaced_count = self.vector_store.delete_chunks(obsolete_ids)
+        # Journal obsolete IDs before attempting deletion, so a failed delete is recoverable.
+        replaced_count = self.vector_store.delete_chunks(obsolete_ids) if obsolete_ids else 0
+        if obsolete_ids:
+            self.manifest_store.complete_pending_deletes(replacement_key)
 
         status_label: Literal["indexed", "replaced"] = (
             "replaced" if existing is not None else "indexed"

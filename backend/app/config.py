@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     cache_dir: Path = ROOT / "data/cache/ingestion"
     gemini_api_key: str | None = None
     embedding_provider: str = Field(default="gemini", pattern=r"^(gemini|bge|fake)$")
-    gemini_embedding_model: str = "text-embedding-004"
+    gemini_embedding_model: str = "gemini-embedding-001"
     gemini_embedding_dim: int = Field(default=768, ge=16, le=4096)
     local_embedding_model: str = "BAAI/bge-small-en-v1.5"
     local_embedding_dim: int = Field(default=384, ge=16, le=4096)

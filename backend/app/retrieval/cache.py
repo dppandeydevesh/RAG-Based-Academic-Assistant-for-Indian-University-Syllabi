@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import math
 import os
 from collections.abc import Sequence
 from pathlib import Path
@@ -44,7 +45,10 @@ class EmbeddingCache:
         try:
             data = json.loads(target.read_text(encoding="utf-8"))
             vector = data.get("vector")
-            if not isinstance(vector, list) or not all(isinstance(v, (int, float)) for v in vector):
+            if not isinstance(vector, list) or not all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                for v in vector
+            ):
                 logger.warning("Corrupted vector format in cache %s; discarding.", key)
                 target.unlink(missing_ok=True)
                 return None
@@ -58,7 +62,7 @@ class EmbeddingCache:
                 target.unlink(missing_ok=True)
                 return None
             return vector_float
-        except (OSError, ValueError, TypeError) as exc:
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
             logger.warning("Failed to read cache file %s: %s; discarding.", target.name, exc)
             target.unlink(missing_ok=True)
             return None
@@ -175,3 +179,7 @@ class CachedEmbeddingClient(EmbeddingClient):
                     self._cache.set(keys[idx], vec)
 
         return [v for v in results if v is not None]
+
+    def close(self) -> None:
+        """Release resources owned by the wrapped embedding provider."""
+        self._inner.close()

@@ -8,12 +8,12 @@ from app.retrieval.fake import FakeEmbeddingClient
 
 def test_embedding_cache_deterministic_key(tmp_path: Path):
     cache = EmbeddingCache(tmp_path)
-    k1 = cache.compute_key("gemini", "text-embedding-004", "RETRIEVAL_DOCUMENT", 768, "text")
-    k2 = cache.compute_key("gemini", "text-embedding-004", "RETRIEVAL_DOCUMENT", 768, "text")
+    k1 = cache.compute_key("gemini", "gemini-embedding-001", "RETRIEVAL_DOCUMENT", 768, "text")
+    k2 = cache.compute_key("gemini", "gemini-embedding-001", "RETRIEVAL_DOCUMENT", 768, "text")
     assert k1 == k2
 
     # Different task
-    k_query = cache.compute_key("gemini", "text-embedding-004", "RETRIEVAL_QUERY", 768, "text")
+    k_query = cache.compute_key("gemini", "gemini-embedding-001", "RETRIEVAL_QUERY", 768, "text")
     assert k1 != k_query
 
     # Different model
@@ -21,11 +21,11 @@ def test_embedding_cache_deterministic_key(tmp_path: Path):
     assert k1 != k_model
 
     # Different dimension
-    k_dim = cache.compute_key("gemini", "text-embedding-004", "RETRIEVAL_DOCUMENT", 384, "text")
+    k_dim = cache.compute_key("gemini", "gemini-embedding-001", "RETRIEVAL_DOCUMENT", 384, "text")
     assert k1 != k_dim
 
     # Different text
-    k_text = cache.compute_key("gemini", "text-embedding-004", "RETRIEVAL_DOCUMENT", 768, "other")
+    k_text = cache.compute_key("gemini", "gemini-embedding-001", "RETRIEVAL_DOCUMENT", 768, "other")
     assert k1 != k_text
 
 
@@ -48,6 +48,16 @@ def test_embedding_cache_corrupted_file_recovery(tmp_path: Path):
 
     assert cache.get(key) is None
     # Corrupt file should be removed
+    assert not cache_file.exists()
+
+
+def test_embedding_cache_rejects_non_finite_values(tmp_path: Path):
+    cache = EmbeddingCache(tmp_path)
+    key = "non_finite"
+    cache_file = tmp_path / f"{key}.json"
+    cache_file.write_text('{"vector": [NaN, 0.5]}', encoding="utf-8")
+
+    assert cache.get(key, expected_dim=2) is None
     assert not cache_file.exists()
 
 

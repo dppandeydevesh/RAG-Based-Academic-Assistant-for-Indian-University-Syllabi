@@ -1,5 +1,6 @@
 """Tests for Gemini, BGE, and Fake embedding providers and error paths."""
 
+import json
 from unittest.mock import MagicMock
 
 import httpx
@@ -29,6 +30,13 @@ def test_gemini_missing_api_key_raises_actionable_error():
 def test_gemini_success_with_mocked_http():
     def mock_handler(request: httpx.Request) -> httpx.Response:
         assert request.headers.get("x-goog-api-key") == "secret-test-key"
+        assert request.url.path == ("/v1beta/models/gemini-embedding-001:batchEmbedContents")
+        payload = json.loads(request.content)
+        assert [item["taskType"] for item in payload["requests"]] == [
+            "RETRIEVAL_DOCUMENT",
+            "RETRIEVAL_DOCUMENT",
+        ]
+        assert all(item["outputDimensionality"] == 4 for item in payload["requests"])
         body = httpx.Response(
             200,
             json={
@@ -142,6 +150,19 @@ def test_gemini_empty_input_returns_empty_without_calls():
     assert gemini.embed_texts([]) == []
 
 
+def test_gemini_rejects_non_finite_embedding_values():
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b'{"embeddings":[{"values":[NaN,0.5]}]}',
+        )
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    gemini = GeminiEmbeddingClient(api_key="test-key", dimension=2, client=mock_client)
+    with pytest.raises(EmbeddingProviderError, match="invalid numeric values"):
+        gemini.embed_texts(["text"])
+
+
 def test_bge_query_prefix_and_document_prefix():
     mock_model = MagicMock()
     mock_model.encode.return_value = [[0.1, 0.2], [0.3, 0.4]]
@@ -182,6 +203,14 @@ def test_bge_missing_dependency_raises_instruction(monkeypatch):
     client = BGEEmbeddingClient()
     with pytest.raises(EmbeddingProviderError, match="uv sync --extra bge"):
         client.embed_texts(["some text"])
+
+
+def test_bge_rejects_unexpected_vector_dimension():
+    mock_model = MagicMock()
+    mock_model.encode.return_value = [[0.1, 0.2]]
+    client = BGEEmbeddingClient(dimension=3, model_instance=mock_model)
+    with pytest.raises(EmbeddingProviderError, match="expected 3 finite values"):
+        client.embed_texts(["text"])
 
 
 def test_fake_embedding_client_deterministic_and_normalized():

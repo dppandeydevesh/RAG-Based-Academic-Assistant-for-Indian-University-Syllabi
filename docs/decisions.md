@@ -89,8 +89,10 @@ not zero-valued or invented performance measurements.
 
 ### Provider and model identifiers
 
-Gemini embeddings use `text-embedding-004` (dimension 768) via the official
-`batchEmbedContents` REST endpoint (`v1beta`). Requests specify `taskType`:
+Gemini embeddings use `gemini-embedding-001` (dimension 768) via Google's
+[official `batchEmbedContents` REST endpoint](https://ai.google.dev/api/embeddings)
+(`v1beta`). Google's [current text embedding documentation](https://ai.google.dev/gemini-api/docs/embeddings)
+lists `gemini-embedding-001` as the stable model. Requests specify `taskType`:
 `RETRIEVAL_DOCUMENT` for indexed passages and `RETRIEVAL_QUERY` for search queries.
 Local embeddings use `BAAI/bge-small-en-v1.5` (dimension 384) via optional
 `sentence-transformers`. Queries are prefixed with `Represent this sentence for searching relevant passages: `
@@ -118,14 +120,24 @@ for metadata filtering.
 
 Ingestion derives `document_id` from content bytes, so updating a document changes its `document_id`.
 To avoid leaking obsolete chunks on document updates, SQLite tracks document manifests keyed by a
-stable `replacement_key = sha256(source_file, subject, doc_type, unit)`.
+stable `replacement_key = sha256(source_file, subject, doc_type, unit, year)`.
+The filename is only the display name from the ingestion result, so two source files with
+the same basename, subject, type, unit, and year still share a replacement slot; use unique
+filenames until a separate caller-supplied document key is added.
 - **Unchanged documents**: if `content_sha256` and `document_id` match the existing manifest,
   indexing is skipped (`status="unchanged"`), avoiding duplicate embedding requests and vectors.
-- **Changed documents**: new chunks and vectors are upserted, SQLite updates the manifest within
-  a transaction, and any obsolete chunk IDs from the previous version are deleted from Qdrant.
+- **Changed documents**: new chunks and vectors are upserted, SQLite records the replacement and
+  obsolete IDs as `cleanup_pending`, then Qdrant deletes the obsolete IDs. SQLite marks the
+  manifest `indexed` only after cleanup succeeds. Index, search, and status retry interrupted
+  cleanup before continuing; deletion is idempotent.
 - **Index compatibility**: SQLite `index_metadata` and Qdrant collection settings record the
   provider, model name, and dimension. Reopening an index with conflicting vector dimensions or
   models raises `IndexIncompatibilityError`.
-- **Consistency**: Qdrant upserts occur before the SQLite transaction is finalized. A vector store
-  failure aborts before SQLite commits, preventing corruption of valid manifest state. Obsolete
-  chunks are deleted after SQLite commit.
+- **Consistency**: A Qdrant upsert failure leaves the previous SQLite manifest untouched. If the
+  SQLite replacement write fails after upsert, newly added points are rolled back on a best-effort
+  basis. The cleanup journal records obsolete IDs before deletion so a Qdrant delete failure can be
+  retried without losing its recovery list.
+
+CLI `search` and `status` also validate the configured provider, model, and dimensions against
+SQLite metadata before reading the index. Otherwise, changing providers to a different model with
+the same vector size could silently run an incompatible query.
