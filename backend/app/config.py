@@ -1,5 +1,6 @@
 """Validated, environment-driven configuration for the ingestion milestone."""
 
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic import Field, field_validator, model_validator
@@ -60,6 +61,9 @@ class Settings(BaseSettings):
     gemini_generation_model: str = "gemini-3.8-flash"
     generation_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     generation_max_retries: int = Field(default=3, ge=0, le=10)
+    jwt_secret: str | None = None
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = Field(default=60, ge=1, le=10080)
 
     @field_validator("subjects")
     @classmethod
@@ -71,6 +75,15 @@ class Settings(BaseSettings):
         if len(set(name.casefold() for name in names)) != len(names):
             raise ValueError("SUBJECTS must be unique")
         return names
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def validate_jwt_secret(cls, value: str | None) -> str | None:
+        """Strip whitespace and normalize empty secret strings to None."""
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped if stripped else None
 
     @field_validator("cache_dir", "embedding_cache_dir", "qdrant_path", "sqlite_path")
     @classmethod
@@ -84,3 +97,9 @@ class Settings(BaseSettings):
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
         return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached application settings."""
+    return Settings()
