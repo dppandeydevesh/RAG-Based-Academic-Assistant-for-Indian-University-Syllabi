@@ -81,12 +81,13 @@ Last updated: 1 November 2026 (Asia/Kolkata).
   - Kept `GET /subjects` and `GET /health` public; verified absence of `POST /ingest` (returns 404).
   - Provided local CLI `academic-auth` (`python -m app.auth.cli`) for account management (`create-user`, `list-users`) with explicit role requirement (`student` or `admin`) and non-echoing password prompts.
   - Added 25 new tests in `backend/tests/test_auth.py` and updated `backend/tests/test_api.py`.
-  - `make test`: **171 passed**, 1 deselected. `make test-ocr`: **1 passed**, 171 deselected. `make lint`: passed. `git diff --check`: passed.
-  - Task 4 implementation report written to `docs/antigravity-task-4-report.md`.
+  - Codex independent review closed each request-scoped SQLite connection, removed command-line password arguments, restricted JWT configuration to HS256 with a 32-byte minimum secret, and removed unverified Argon2 performance/security claims from the decisions log.
+  - Codex verification after review fixes: `make test`: **174 passed**, 1 deselected. `make test-ocr`: **1 passed**, 174 deselected. `make lint` and `git diff --check`: passed.
+  - Task 4 implementation report and follow-up review evidence are in `docs/antigravity-task-4-report.md`.
 
 ## In progress
 
-- Branch `codex/sqlite-auth` contains Task 4 implementation; stopping for Codex independent review before publication.
+- Task 4 is implemented and independently reviewed on local branch `codex/sqlite-auth`; no remote publication has occurred.
 
 ## Blocked / not verified
 
@@ -101,6 +102,6 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 ## Next
 
-- Codex independent review of Task 4 on `codex/sqlite-auth`.
-- Prepare Milestone 3 next steps (cross-encoder reranking and protected upload).
+- Plan Task 5 before implementation: complete the required admin-only HTTP ingestion workflow with document validation, safe file handling, provenance-preserving ingestion/indexing, and deterministic API tests. Keep reranking, analytics, and practice generation deferred until required product flows are complete.
+- Then scope the student-facing frontend separately after confirming the API contract and module ownership.
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.

@@ -328,8 +328,8 @@ CREATE TABLE IF NOT EXISTS users (
 - **Library selection**: We selected `argon2-cffi` (25.1.0, CFFI bindings 26.1.0), the standard and
   officially maintained Python binding to the reference Argon2 implementation.
 - **Algorithm**: Memory-hard Argon2id (`Type.ID`) with default parameters (time cost 3, memory cost
-  65536 KiB, parallelism 4, hash length 32). This provides high resistance to GPU/ASIC-based brute-force
-  attacks while executing in ~30 ms on host hardware.
+  65536 KiB, parallelism 4, hash length 32). No project-specific benchmark has been collected, so
+  performance and attack-resistance claims are not made here.
 - **Zero plaintext leakage**: Plaintext passwords are never logged, persisted, or returned in any API
   response. Variable references to plaintext passwords are deleted immediately after hashing.
 
@@ -338,7 +338,8 @@ CREATE TABLE IF NOT EXISTS users (
 - **Library selection**: Standard `pyjwt` (2.15.1) using HMAC-SHA256 (`HS256`).
 - **Secret configuration**: `JWT_SECRET` is strictly read from `.env` or process environment. The
   application provides zero default or fallback development secrets in source code (`jwt_secret: str | None = None`).
-  Blank or whitespace-only values in `.env` are normalized to `None`.
+  Blank or whitespace-only values in `.env` are normalized to `None`; configured secrets shorter than
+  32 UTF-8 bytes are rejected. The application accepts only the fixed `HS256` algorithm.
 - **Actionable server error without credential leakage**: If `JWT_SECRET` is not set on the server,
   any attempt to authenticate via `/auth/login` or decode tokens returns HTTP 500 with the actionable
   message `"JWT secret is not configured on the server. Set JWT_SECRET in environment or .env."`. The
@@ -369,6 +370,8 @@ CREATE TABLE IF NOT EXISTS users (
 
 - **No public registration**: The public API does not expose any user registration or sign-up endpoint.
 - **CLI management**: User accounts are provisioned via `academic-auth` (`python -m app.auth.cli`)
-  with commands `create-user` (requiring `--username` and `--role`, with non-echoing password prompt
-  via `getpass` when omitted) and `list-users` (displaying usernames, roles, and timestamps; never
+  with commands `create-user` (requiring `--username` and `--role`, and a non-echoing password prompt
+  via `getpass` in an interactive terminal) and `list-users` (displaying usernames, roles, and timestamps; never
   displaying password hashes). Passwords must be at least 8 characters long.
+- **Request resource lifecycle**: The FastAPI user-store dependency closes its request-scoped SQLite
+  connection in a `finally` block, including when a request raises an error.

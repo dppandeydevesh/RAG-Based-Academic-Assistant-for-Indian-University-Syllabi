@@ -4,7 +4,7 @@ Date: 1 November 2026
 Branch: `codex/sqlite-auth`
 Baseline: `25ea0f1` (Task 3 hybrid retrieval baseline on `codex/sqlite-auth`)
 Author: Antigravity
-Review State: Ready for Codex independent review; local branch only
+Review State: Codex reviewed; follow-up fixes are committed locally
 
 ---
 
@@ -58,9 +58,9 @@ In accordance with `docs/antigravity-task-4.md`, `AGENTS.md`, and `STATUS.md`:
 
 7. **Local User Management CLI (`backend/app/auth/cli.py`)**:
    - CLI commands:
-     - `academic-auth create-user --username <username> --role <student|admin> [--password <password>]`
+     - `academic-auth create-user --username <username> --role <student|admin>`
      - `academic-auth list-users`
-   - Secure interactive password entry via `getpass` when `--password` is omitted. Minimum 8 characters.
+   - Passwords are entered only through the non-echoing `getpass` prompt; command-line password arguments are not accepted. Minimum 8 characters.
    - Never prints or logs passwords or password hashes.
 
 ---
@@ -148,3 +148,15 @@ Result: Clean (zero trailing whitespace, zero conflict markers).
 6. Verify that `POST /ingest` remains absent (404).
 7. Confirm that existing document manifests and index metadata are preserved when sharing the SQLite database.
 8. Stop for review; do not push, create a PR, or merge.
+
+---
+
+## 5. Codex Independent Review and Follow-up Fixes
+
+Codex independently reran the suite and inspected the authentication flow. It found and fixed the following issues in a follow-up commit:
+
+- The FastAPI `get_user_store` dependency now closes its request-scoped SQLite connection in a `finally` block.
+- The local account CLI no longer accepts plaintext passwords as command-line arguments, which could expose them through shell history or process listings. It requires a TTY and non-echoing password confirmation.
+- JWT configuration now accepts only `HS256`, requires configured secrets to contain at least 32 UTF-8 bytes, and no longer suppresses PyJWT's weak-key warning.
+
+After these fixes, Codex reran `make test` (174 passed, 1 deselected), `make lint` (passed), and `git diff --check` (passed). The branch remains local and unpushed.

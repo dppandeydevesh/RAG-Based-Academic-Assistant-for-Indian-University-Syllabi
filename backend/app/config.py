@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -62,7 +63,7 @@ class Settings(BaseSettings):
     generation_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     generation_max_retries: int = Field(default=3, ge=0, le=10)
     jwt_secret: str | None = None
-    jwt_algorithm: str = "HS256"
+    jwt_algorithm: Literal["HS256"] = "HS256"
     jwt_expire_minutes: int = Field(default=60, ge=1, le=10080)
 
     @field_validator("subjects")
@@ -83,6 +84,8 @@ class Settings(BaseSettings):
         if value is None:
             return None
         stripped = value.strip()
+        if stripped and len(stripped.encode("utf-8")) < 32:
+            raise ValueError("JWT_SECRET must contain at least 32 UTF-8 bytes")
         return stripped if stripped else None
 
     @field_validator("cache_dir", "embedding_cache_dir", "qdrant_path", "sqlite_path")

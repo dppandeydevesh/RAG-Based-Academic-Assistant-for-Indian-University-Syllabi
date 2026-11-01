@@ -35,11 +35,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Account role: student or admin.",
     )
     create_parser.add_argument(
-        "--password",
-        default=None,
-        help="Plaintext password. If omitted, prompts securely without echoing.",
-    )
-    create_parser.add_argument(
         "--sqlite-path",
         type=Path,
         default=None,
@@ -70,18 +65,16 @@ def create_user_cmd(args: argparse.Namespace) -> int:
         sys.stderr.write(f"Error: Invalid role '{args.role}'. Must be 'student' or 'admin'.\n")
         return 1
 
-    password = args.password
-    if password is None:
-        if not sys.stdin.isatty():
-            sys.stderr.write(
-                "Error: Non-interactive environment detected. Pass --password on CLI.\n"
-            )
-            return 1
-        password = getpass.getpass("Password: ")
-        confirm = getpass.getpass("Confirm password: ")
-        if password != confirm:
-            sys.stderr.write("Error: Passwords do not match.\n")
-            return 1
+    if not sys.stdin.isatty():
+        sys.stderr.write(
+            "Error: create-user requires an interactive terminal for secure password entry.\n"
+        )
+        return 1
+    password = getpass.getpass("Password: ")
+    confirm = getpass.getpass("Confirm password: ")
+    if password != confirm:
+        sys.stderr.write("Error: Passwords do not match.\n")
+        return 1
 
     if len(password) < 8:
         sys.stderr.write("Error: Password must be at least 8 characters long.\n")

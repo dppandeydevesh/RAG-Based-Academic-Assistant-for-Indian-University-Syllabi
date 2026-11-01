@@ -1,6 +1,7 @@
 """Deterministic tests for SQLite authentication, role validation, and protected endpoints."""
 
 import sqlite3
+import sys
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
@@ -573,8 +574,27 @@ def test_sqlite_coexistence_with_manifest_store(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 
-def test_auth_cli_create_and_list_users(tmp_path: Path, capsys):
+def test_auth_cli_create_and_list_users(tmp_path: Path, capsys, monkeypatch):
     cli_db = tmp_path / "cli_users.sqlite3"
+
+    class InteractiveInput:
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setattr(sys, "stdin", InteractiveInput())
+    passwords = iter(
+        [
+            "SecretPassword123!",
+            "SecretPassword123!",
+            "AdminSecretPassword123!",
+            "AdminSecretPassword123!",
+            "AnotherPassword123!",
+            "AnotherPassword123!",
+            "short",
+            "short",
+        ]
+    )
+    monkeypatch.setattr("app.auth.cli.getpass.getpass", lambda _prompt: next(passwords))
 
     # Create student account via CLI
     rc_student = auth_cli_main(
@@ -584,8 +604,6 @@ def test_auth_cli_create_and_list_users(tmp_path: Path, capsys):
             "cli_student",
             "--role",
             "student",
-            "--password",
-            "SecretPassword123!",
             "--sqlite-path",
             str(cli_db),
         ]
@@ -603,8 +621,6 @@ def test_auth_cli_create_and_list_users(tmp_path: Path, capsys):
             "cli_admin",
             "--role",
             "admin",
-            "--password",
-            "AdminSecretPassword123!",
             "--sqlite-path",
             str(cli_db),
         ]
@@ -619,8 +635,6 @@ def test_auth_cli_create_and_list_users(tmp_path: Path, capsys):
             "CLI_STUDENT",
             "--role",
             "student",
-            "--password",
-            "AnotherPassword123!",
             "--sqlite-path",
             str(cli_db),
         ]
@@ -637,8 +651,6 @@ def test_auth_cli_create_and_list_users(tmp_path: Path, capsys):
             "short_pw_user",
             "--role",
             "student",
-            "--password",
-            "short",
             "--sqlite-path",
             str(cli_db),
         ]
@@ -664,3 +676,44 @@ def test_auth_cli_create_and_list_users(tmp_path: Path, capsys):
     # Crucial: password hashes or plaintext must NEVER appear in output
     assert "$argon2id$" not in captured_list.out
     assert "SecretPassword123!" not in captured_list.out
+
+
+def test_auth_cli_rejects_noninteractive_password_entry(tmp_path: Path, monkeypatch, capsys):
+    class NonInteractiveInput:
+        def isatty(self) -> bool:
+            return False
+
+    monkeypatch.setattr(sys, "stdin", NonInteractiveInput())
+    result = auth_cli_main(
+        [
+            "create-user",
+            "--username",
+            "cli_student",
+            "--role",
+            "student",
+            "--sqlite-path",
+            str(tmp_path / "users.sqlite3"),
+        ]
+    )
+    captured = capsys.readouterr()
+    assert result == 1
+    assert "interactive terminal" in captured.err
+
+
+def test_user_store_dependency_closes_connection(auth_settings: Settings):
+    dependency = get_user_store(auth_settings)
+    store = next(dependency)
+    store._get_conn()
+    assert store._conn is not None
+
+    with pytest.raises(StopIteration):
+        next(dependency)
+
+    assert store._conn is None
+
+
+def test_jwt_settings_reject_short_secret_and_non_hs256_algorithm():
+    with pytest.raises(ValueError, match="at least 32 UTF-8 bytes"):
+        Settings(jwt_secret="too-short")
+    with pytest.raises(ValueError):
+        Settings(jwt_algorithm="none")

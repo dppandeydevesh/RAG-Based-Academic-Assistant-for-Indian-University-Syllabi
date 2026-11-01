@@ -1,6 +1,6 @@
 """FastAPI dependencies for user authentication and role verification."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -19,9 +19,13 @@ _http_bearer = HTTPBearer(auto_error=False)
 
 def get_user_store(
     settings: Annotated[Settings, Depends(get_settings)],
-) -> UserStore:
-    """Provide a UserStore instance pointing to the configured SQLite path."""
-    return UserStore(settings.sqlite_path)
+) -> Iterator[UserStore]:
+    """Provide a request-scoped UserStore and always close its SQLite connection."""
+    store = UserStore(settings.sqlite_path)
+    try:
+        yield store
+    finally:
+        store.close()
 
 
 def get_current_user(

@@ -1,6 +1,5 @@
 """JWT token issuance and verification."""
 
-import warnings
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -36,9 +35,7 @@ def create_access_token(
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", category=jwt.InsecureKeyLengthWarning)
-        return jwt.encode(payload, secret_key, algorithm=algorithm)
+    return jwt.encode(payload, secret_key, algorithm=algorithm)
 
 
 def decode_access_token(
@@ -59,9 +56,7 @@ def decode_access_token(
         raise MissingJwtSecretError("JWT secret key is not configured on the server.")
 
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", category=jwt.InsecureKeyLengthWarning)
-            payload = jwt.decode(token, secret_key, algorithms=[algorithm])
+        payload = jwt.decode(token, secret_key, algorithms=[algorithm])
     except jwt.ExpiredSignatureError as exc:
         raise ExpiredTokenError("Authentication token has expired.") from exc
     except jwt.InvalidTokenError as exc:
