@@ -1,0 +1,218 @@
+import React, { useState } from 'react';
+import { ingestDocument, ApiError } from '../api.js';
+
+/**
+ * Faculty/Admin document ingestion panel.
+ * Submits PDF/DOCX course documents to POST /ingest.
+ * Displays returned status, source file, chunk counts, and warnings.
+ * Never displays internal filesystem paths.
+ */
+export function AdminUploadView({ token, subjects, onAuthExpired }) {
+  const [file, setFile] = useState(null);
+  const [subject, setSubject] = useState(subjects[0] || '');
+  const [docType, setDocType] = useState('notes');
+  const [unit, setUnit] = useState('');
+  const [year, setYear] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [result, setResult] = useState(null);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!file || !subject || !docType) return;
+
+    setLoading(true);
+    setError(null);
+    setResult(null);
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('subject', subject);
+    formData.append('doc_type', docType);
+
+    if (unit) {
+      const parsedUnit = parseInt(unit, 10);
+      if (!isNaN(parsedUnit) && parsedUnit >= 1) {
+        formData.append('unit', parsedUnit);
+      }
+    }
+    if (year) {
+      const parsedYear = parseInt(year, 10);
+      if (!isNaN(parsedYear)) {
+        formData.append('year', parsedYear);
+      }
+    }
+
+    try {
+      const data = await ingestDocument(formData, token);
+      setResult(data);
+      // Reset file input after successful ingestion
+      setFile(null);
+      const fileInput = document.getElementById('upload-file-input');
+      if (fileInput) fileInput.value = '';
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onAuthExpired('Your session has expired. Please sign in again.');
+      } else {
+        setError(err.message || 'Failed to ingest and index document.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <section className="card admin-card" aria-labelledby="upload-heading">
+      <div className="header-badge-row">
+        <p className="eyebrow">FACULTY &amp; CURRICULUM MANAGEMENT</p>
+        <span className="role-badge role-admin">Admin Only</span>
+      </div>
+      <h2 id="upload-heading">Document Ingestion Pipeline</h2>
+      <p className="intro-text">
+        Upload university syllabus, lecture notes, or past examination papers (PDF or DOCX). Uploaded documents are
+        validated, chunked, embedded, and indexed for student retrieval.
+      </p>
+
+      <form onSubmit={handleSubmit} className="form upload-form">
+        <div className="form-group">
+          <label htmlFor="upload-file-input">Course Document (PDF or DOCX)</label>
+          <input
+            id="upload-file-input"
+            type="file"
+            accept=".pdf,.docx"
+            required
+            disabled={loading}
+            onChange={(e) => setFile(e.target.files[0] || null)}
+          />
+        </div>
+
+        <div className="filter-row">
+          <div className="form-group flex-1">
+            <label htmlFor="upload-subject-select">Subject</label>
+            <select
+              id="upload-subject-select"
+              required
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              disabled={loading}
+            >
+              {subjects.map((sub) => (
+                <option key={sub} value={sub}>
+                  {sub}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="form-group flex-1">
+            <label htmlFor="upload-doc-type-select">Document Type</label>
+            <select
+              id="upload-doc-type-select"
+              required
+              value={docType}
+              onChange={(e) => setDocType(e.target.value)}
+              disabled={loading}
+            >
+              <option value="notes">Lecture Notes (notes)</option>
+              <option value="syllabus">Syllabus (syllabus)</option>
+              <option value="pyq">Previous Year Questions (pyq)</option>
+              <option value="manual">Lab / Course Manual (manual)</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="filter-row">
+          <div className="form-group flex-1">
+            <label htmlFor="upload-unit-input">Syllabus Unit (Optional, 1–99)</label>
+            <input
+              id="upload-unit-input"
+              type="number"
+              min="1"
+              max="99"
+              placeholder="e.g. 1"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              disabled={loading}
+            />
+          </div>
+
+          <div className="form-group flex-1">
+            <label htmlFor="upload-year-input">Academic / Exam Year (Optional)</label>
+            <input
+              id="upload-year-input"
+              type="number"
+              min="1900"
+              max="2200"
+              placeholder="e.g. 2026"
+              value={year}
+              onChange={(e) => setYear(e.target.value)}
+              disabled={loading}
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          className="button button-primary"
+          disabled={loading || !file || !subject || !docType}
+        >
+          {loading ? 'Uploading, Extracting & Indexing...' : 'Upload and Index Document'}
+        </button>
+      </form>
+
+      {error && (
+        <div className="alert alert-error" role="alert" aria-live="assertive">
+          <strong>Ingestion Error:</strong> {error}
+        </div>
+      )}
+
+      {loading && (
+        <div className="loading-state" aria-busy="true" aria-live="polite">
+          <p>Processing upload: extracting text, chunking with unit tags, computing embeddings, and updating Qdrant index...</p>
+        </div>
+      )}
+
+      {result && !loading && (
+        <article className="result-card ingest-result" aria-labelledby="ingest-result-heading">
+          <div className="result-header">
+            <h3 id="ingest-result-heading">Ingestion Outcome</h3>
+            <span className={`status-badge status-${result.status}`}>{result.status.toUpperCase()}</span>
+          </div>
+
+          <dl className="result-details">
+            <dt>Source Document:</dt>
+            <dd>📄 {result.source_file}</dd>
+
+            <dt>Document ID:</dt>
+            <dd>
+              <code>{result.document_id}</code>
+            </dd>
+
+            <dt>Indexed Chunks:</dt>
+            <dd>
+              <strong>{result.chunks_indexed}</strong> new / <strong>{result.chunks_total}</strong> total
+            </dd>
+
+            {result.replaced_chunks > 0 && (
+              <>
+                <dt>Replaced Chunks:</dt>
+                <dd>{result.replaced_chunks} obsolete chunks removed</dd>
+              </>
+            )}
+          </dl>
+
+          {result.warnings && result.warnings.length > 0 && (
+            <div className="warnings-box">
+              <strong>Advisory Notices:</strong>
+              <ul>
+                {result.warnings.map((warn, i) => (
+                  <li key={i}>{warn}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </article>
+      )}
+    </section>
+  );
+}
