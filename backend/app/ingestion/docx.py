@@ -28,11 +28,12 @@ def extract_docx(content: bytes, settings: Settings) -> tuple[list[SourcePage], 
             members = archive.infolist()
             if len(members) > settings.max_docx_members:
                 raise IngestionError("DOCX exceeds MAX_DOCX_MEMBERS.")
-            if (
-                sum(item.file_size for item in members)
-                > settings.max_docx_uncompressed_mb * 1024**2
-            ):
+            total_uncompressed = sum(item.file_size for item in members)
+            total_compressed = sum(max(item.compress_size, 1) for item in members)
+            if total_uncompressed > settings.max_docx_uncompressed_mb * 1024**2:
                 raise IngestionError("Expanded DOCX exceeds MAX_DOCX_UNCOMPRESSED_MB.")
+            if total_uncompressed > 5 * 1024**2 and (total_uncompressed / total_compressed) > 100:
+                raise IngestionError("DOCX compression ratio exceeds safe decompression limit.")
             if "word/document.xml" not in archive.namelist():
                 raise IngestionError("Not a valid DOCX: missing word/document.xml.")
         document = Document(BytesIO(content))
@@ -63,12 +64,19 @@ def extract_docx(content: bytes, settings: Settings) -> tuple[list[SourcePage], 
         )
         buffer.clear()
 
+    _EXCLUDED_ANCESTORS = {
+        qn("w:txbxContent"),
+        qn("w:del"),
+        "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback",
+        qn("w:moveFrom"),
+    }
+
     def paragraph_text(paragraph: Paragraph) -> None:
         if paragraph.paragraph_format.page_break_before and "".join(buffer).strip():
             finish_page()
         for node in paragraph._p.iter():
-            # Descendant text in drawings/textboxes is not body paragraph text.
-            if any(parent.tag == qn("w:txbxContent") for parent in node.iterancestors()):
+            # Descendant text in textboxes, tracked deletions, or MC fallbacks is excluded.
+            if any(parent.tag in _EXCLUDED_ANCESTORS for parent in node.iterancestors()):
                 continue
             if node.tag == qn("w:t"):
                 buffer.append(node.text or "")

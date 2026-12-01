@@ -1,6 +1,7 @@
 """Physical-page PDF extraction and bounded Tesseract fallback."""
 
 import math
+import time
 
 import pymupdf
 import pytesseract
@@ -51,18 +52,39 @@ def extract_pdf(content: bytes, settings: Settings) -> tuple[list[SourcePage], l
                 raise IngestionError("Password-protected PDF: supply an unlocked authorized copy.")
             if document.page_count > settings.max_pages:
                 raise IngestionError("PDF exceeds MAX_PAGES.")
+            total_ocr_budget = min(
+                settings.ocr_timeout_seconds * max(1, min(document.page_count, 20)),
+                300.0,
+            )
+            ocr_elapsed = 0.0
             for page in document:
                 text = clean_text(page.get_text("text", sort=True))
                 method = "native"
                 if len("".join(text.split())) < settings.ocr_min_characters or not text:
                     if settings.ocr_enabled:
-                        recovered = clean_text(ocr_page(page, settings))
-                        if recovered:
-                            text, method = recovered, "ocr"
-                        elif text:
+                        if ocr_elapsed >= total_ocr_budget:
                             warnings.append(
-                                f"Page {page.number + 1}: OCR returned no text; kept native text."
+                                f"Page {page.number + 1}: total document OCR budget exhausted; "
+                                "kept native text."
                             )
+                        else:
+                            ocr_start = time.monotonic()
+                            recovered = clean_text(ocr_page(page, settings))
+                            ocr_elapsed += time.monotonic() - ocr_start
+                            native_len = len("".join(text.split()))
+                            recovered_len = len("".join(recovered.split()))
+                            if recovered and (not text or recovered_len > native_len):
+                                text, method = recovered, "ocr"
+                            elif not recovered and text:
+                                warnings.append(
+                                    f"Page {page.number + 1}: OCR returned no text; "
+                                    "kept native text."
+                                )
+                            elif text:
+                                warnings.append(
+                                    f"Page {page.number + 1}: OCR did not improve on native text; "
+                                    "kept native text."
+                                )
                     else:
                         warnings.append(f"Page {page.number + 1}: low text; OCR is disabled.")
                 if not text:

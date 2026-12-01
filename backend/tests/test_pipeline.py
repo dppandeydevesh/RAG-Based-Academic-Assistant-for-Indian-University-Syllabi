@@ -117,7 +117,7 @@ def test_cli_success_and_error_exit_codes(pdf_factory, settings, monkeypatch, tm
     args = [
         str(path),
         "--subject",
-        "Database Management Systems",
+        "Soft Computing",
         "--doc-type",
         "notes",
         "--output",
@@ -137,7 +137,7 @@ def test_cli_errors_do_not_create_output(tmp_path, settings, monkeypatch, capsys
     args = [
         str(tmp_path / "missing.pdf"),
         "--subject",
-        "Database Management Systems",
+        "Soft Computing",
         "--doc-type",
         "notes",
         "--output",

@@ -113,3 +113,19 @@ def test_non_advancing_windows_are_rejected(overlap):
 def test_invalid_subject_scope_is_rejected(subjects):
     with pytest.raises(ValidationError):
         Settings(_env_file=None, subjects=subjects)
+
+
+def test_prose_module_c_keeps_unit_and_banner_is_skipped(settings, tags):
+    text = (
+        "GLA UNIVERSITY, MATHURA\n"
+        "End Term Examination 2025\n"
+        "Time: 3 Hours\n"
+        "UNIT 2: Neural Models\n"
+        "Module C discusses memory retention cleanly.\n"
+        "Real body notes stay attached to Unit 2."
+    )
+    chunks = chunk_pages([page(text)], tags, "notes.pdf", "doc", settings)
+    assert len(chunks) == 1
+    assert chunks[0].metadata.unit == 2
+    assert "Module C discusses memory retention" in chunks[0].text
+    assert "GLA UNIVERSITY" not in chunks[0].text

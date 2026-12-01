@@ -18,6 +18,23 @@ from app.ingestion.pdf import extract_pdf
 PIPELINE_VERSION = "1.0.1"
 
 
+_INGESTION_CACHE_FIELDS = {
+    "subjects",
+    "chunk_size",
+    "chunk_overlap",
+    "ocr_enabled",
+    "ocr_language",
+    "ocr_dpi",
+    "ocr_min_characters",
+    "ocr_timeout_seconds",
+    "max_file_mb",
+    "max_pages",
+    "max_ocr_pixels",
+    "max_docx_uncompressed_mb",
+    "max_docx_members",
+}
+
+
 def write_result(result: IngestionResult, destination: Path) -> None:
     """Replace a JSON result atomically, never leaving a partially written file."""
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -79,7 +96,7 @@ def ingest_document(
         {
             "identity": identity,
             "pipeline": PIPELINE_VERSION,
-            "settings": settings.model_dump(mode="json", exclude={"cache_dir"}),
+            "settings": settings.model_dump(mode="json", include=_INGESTION_CACHE_FIELDS),
         },
         sort_keys=True,
     )
@@ -118,6 +135,7 @@ def ingest_document(
         document_id=document_id,
         content_sha256=content_hash,
         source_file=path.name,
+        tags=tags,
         pages=pages,
         chunks=chunks,
         warnings=cache_warnings + warnings,

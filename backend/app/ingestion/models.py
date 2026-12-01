@@ -73,6 +73,7 @@ class IngestionResult(BaseModel):
     document_id: str
     content_sha256: str
     source_file: str
+    tags: DocumentTags | None = None
     pages: list[SourcePage]
     chunks: list[Chunk]
     warnings: list[str]

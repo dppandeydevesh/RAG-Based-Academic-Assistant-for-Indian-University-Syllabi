@@ -169,3 +169,31 @@ def test_docx_page_limit(docx_factory, settings):
     path = docx_factory(["first", "second"])
     with pytest.raises(IngestionError, match="MAX_PAGES"):
         extract_docx(path.read_bytes(), settings.model_copy(update={"max_pages": 1}))
+
+
+def test_docx_excludes_tracked_deletions(settings):
+    document = Document()
+    paragraph = document.add_paragraph("Kept syllabus line")
+    deleted = OxmlElement("w:del")
+    deleted_run = OxmlElement("w:r")
+    deleted_text = OxmlElement("w:delText")
+    deleted_text.text = "Deleted obsolete phrase"
+    deleted_run.append(deleted_text)
+    deleted.append(deleted_run)
+    paragraph._p.append(deleted)
+    stream = BytesIO()
+    document.save(stream)
+    pages, _ = extract_docx(stream.getvalue(), settings)
+    assert "Kept syllabus line" in pages[0].text
+    assert "Deleted obsolete phrase" not in pages[0].text
+
+
+def test_pdf_preserves_native_text_when_ocr_is_shorter(pdf_factory, settings, monkeypatch):
+    monkeypatch.setattr("app.ingestion.pdf.ocr_page", lambda page, settings: "x")
+    path = pdf_factory(["AES Cipher", ""])
+    pages, warnings = extract_pdf(
+        path.read_bytes(), settings.model_copy(update={"ocr_enabled": True})
+    )
+    assert pages[0].text == "AES Cipher"
+    assert pages[0].extraction == "native"
+    assert any("did not improve" in w for w in warnings)

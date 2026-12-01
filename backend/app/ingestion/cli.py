@@ -8,7 +8,7 @@ from pathlib import Path
 from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
-from app.config import Settings
+from app.config import Settings, normalize_subject
 from app.ingestion.errors import IngestionError
 from app.ingestion.models import DocumentTags, DocumentType
 from app.ingestion.pipeline import ingest_document, write_result
@@ -35,8 +35,10 @@ def main(argv: list[str] | None = None) -> int:
             raise IngestionError("Output must use the .json extension.")
         if args.output.exists() and args.source.exists() and args.output.samefile(args.source):
             raise IngestionError("Output must not overwrite the source file.")
+        settings = Settings()
+        normalized_subject = normalize_subject(args.subject, settings.subjects) or args.subject
         tags = DocumentTags(
-            subject=args.subject,
+            subject=normalized_subject,
             doc_type=args.doc_type,
             unit=args.unit,
             year=args.year,
@@ -44,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
         result = ingest_document(
             args.source,
             tags,
-            Settings(),
+            settings,
             use_cache=not args.no_cache,
             force=args.force,
         )
