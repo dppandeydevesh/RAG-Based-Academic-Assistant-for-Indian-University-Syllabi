@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 27 November 2026 (Asia/Kolkata).
+Last updated: 1 December 2026 (Asia/Kolkata).
 
 ## Initial inspection
 
@@ -144,15 +144,17 @@ Last updated: 27 November 2026 (Asia/Kolkata).
   - Expanded academic command stopwords shared between BM25 and `TermOverlapReranker`; added `_passes_lexical_evidence_gate` content-term coverage check when dense channel has zero hits; guarded BM25 `ZeroDivisionError` on punctuation-only chunks; hardened Gemini JSON/safety/null-field parsing, partial-refusal handling, delimiter neutralization, DOCX zip-ratio/revision exclusions, PDF OCR budget + sparse-native preservation, and `UNIT` heading regex vs prose (`Module C`).
   - Fixed evaluation harness (`eval/metrics.py`, `eval/cli.py`, `eval/validate.py`) for missing ID validation, strict `type(page) is int`, empty-split non-fabrication (`None`), `bm25` `embedding_model: null`, deduplicated summary lists, and added `eval` to `make lint`.
   - Fixed React answer formatter (`FormattedAnswer` hyphen/colon bug, nested headings, truthful offline badge), clipboard error handling, `AbortController`, JWT expiry check in `session.js`, HTML `<summary>`/`<ul>` semantics, `.pill-active:hover` and `.badge-neutral` WCAG contrast, and `Cryptography` suggested questions.
+- On 1 December, integrated all five modules onto `codex/system-integration`, re-authenticated `gh` CLI as repository `ADMIN` (`dppandeydevesh`), pushed `codex/system-integration`, and opened PR #1 against `main`.
+- On 1 December, completed frontend editorial UI overhaul and second polish pass: removed internal `G62` / target submission / debug labels from user-facing chrome, unwrapped hard-wrapped PDF prose lines in `FormattedAnswer` and `CitationList`, structured exam question cards cleanly without `EXAM TOPIC` pills, added a custom `.file-drop` upload zone in `AdminUploadView`, refined citation index highlight restraint, and expanded regression assertions (`frontend/test/components.test.js`).
 
 ## In progress
 
-- Local end-to-end hardening and regression suite updates are complete locally on `codex/frontend`; real-corpus evaluation runs and live Gemini API answer quality benchmarking await reviewed labels and credentials.
+- Integration PR #1 (`codex/system-integration` -> `main`) is open for review; real-corpus evaluation runs and live Gemini API answer quality benchmarking await reviewed labels and credentials.
 
 ## Blocked / not verified
 
-- Live manual browser visual walkthrough with Playwright/interactive session after the latest 1 December fixes is not yet re-run in this session (unit component SSR tests, Node API tests, Vite build, and backend/HTTP concurrency tests pass).
-- Rechecked GitHub access on 1 November: the connector reports `push=false`; local `gh` is signed in as `PrakharD2309` with `viewerPermission=READ`. Publication requires collaborator write access or authentication as an authorized account. No branch push, PR creation, or merge has been performed.
+- Live browser walkthrough verified local UI rendering at `http://127.0.0.1:5173/` across Login, Faculty Upload, Refusal, and Student Answer flows with zero console errors; real-corpus semantic evaluation metrics and multi-user concurrency load benchmarking remain unrun.
+- GitHub PR #1 (`codex/system-integration` -> `main`) is open under `dppandeydevesh` (`ADMIN`); CI/CodeQL execution on GitHub and merge approval remain pending.
 - `TermOverlapReranker` is a heuristic, not a learned cross-encoder; benefit is unverified. Actual prediction collection, the reviewed 100+ question set (including 15+ out-of-scope), comparison results, analytics, and practice generation remain outstanding.
 - Evidence threshold (`0.35`) is an uncalibrated provisional nonzero default; score >= 0 is not enough evidence by itself to justify generation. Only real authorized university materials and reviewed evaluation questions can calibrate it; tests assert gating behavior, not semantic quality.
 - BM25 now runs on a pooled in-memory index inside FastAPI lifespan and reloads chunks from Qdrant upon `/ingest`; real-corpus latency and large-corpus memory behavior remain unbenchmarked.
