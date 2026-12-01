@@ -14,6 +14,11 @@ after(() => vite.close());
 const { CitationList } = await vite.ssrLoadModule('/src/components/CitationList.jsx');
 const { AdminUploadView } = await vite.ssrLoadModule('/src/components/AdminUploadView.jsx');
 const { Header } = await vite.ssrLoadModule('/src/components/Header.jsx');
+const { LoginView } = await vite.ssrLoadModule('/src/components/LoginView.jsx');
+const { StudentQueryView, FormattedAnswer, parseAcademicAnswer } = await vite.ssrLoadModule(
+  '/src/components/StudentQueryView.jsx'
+);
+const { App } = await vite.ssrLoadModule('/src/App.jsx');
 
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 
@@ -47,4 +52,49 @@ test('student navigation omits faculty upload controls', () => {
   const html = render(Header, { session: { username: 'student', role: 'student' } });
   assert.doesNotMatch(html, /Upload Documents/);
   assert.match(html, /Log Out/);
+});
+
+test('FormattedAnswer preserves hyphenated technical words without phantom colons', () => {
+  const html = render(FormattedAnswer, {
+    text: '1. McCulloch-Pitts neuron model\n2. **Sigmoid Activation:** smooth curve\n- Feedback-driven loop',
+  });
+  assert.match(html, /McCulloch-Pitts neuron model/);
+  assert.doesNotMatch(html, /McCulloch:\s/);
+  assert.match(html, /Sigmoid Activation:/);
+  assert.match(html, /Feedback-driven loop/);
+});
+
+test('parseAcademicAnswer retains nested headings inside grounded answer body', () => {
+  const parsed = parseAcademicAnswer(
+    '### Identified Syllabus Question\nWhat is AES?\n### Grounded Academic Answer\nBlock cipher overview.\n#### Key Schedule\nUses round keys.'
+  );
+  assert.equal(parsed.question?.text, 'What is AES?');
+  assert.match(parsed.answer, /Block cipher overview/);
+  assert.match(parsed.answer, /Key Schedule/);
+  assert.match(parsed.answer, /Uses round keys/);
+});
+
+test('StudentQueryView renders all approved subject pills including Cryptography suggestions', () => {
+  const html = render(StudentQueryView, {
+    token: 'tok',
+    subjects: ['Soft Computing', 'Agile Software Development', 'Industrial Management', 'Cryptography'],
+    onAuthExpired() {},
+  });
+  assert.match(html, /Cryptography/);
+  assert.match(html, /Diffie-Hellman/);
+});
+
+test('LoginView renders accessible sign-in form and error banner', () => {
+  const html = render(LoginView, {
+    onLogin() {},
+    loading: false,
+    error: 'Invalid username or password.',
+  });
+  assert.match(html, /Sign In to Academic Assistant/);
+  assert.match(html, /Invalid username or password\./);
+});
+
+test('App renders semantic landmark order with header and footer outside main', () => {
+  const html = render(App, {});
+  assert.match(html, /<header[^>]*>[\s\S]*<\/header>\s*<main>[\s\S]*<\/main>\s*<footer[^>]*>/);
 });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 /**
  * Renders verified citations from stored chunk metadata.
@@ -6,17 +6,46 @@ import React from 'react';
  * Never synthesizes external links or fake page numbers.
  */
 export function CitationList({ citations }) {
+  const [copiedId, setCopiedId] = useState(null);
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
   if (!citations || citations.length === 0) {
     return null;
   }
+
+  const handleCopySnippet = async (chunkId, snippet) => {
+    if (!navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setCopiedId(chunkId);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      setCopiedId(null);
+    }
+  };
+
+  const uniqueFiles = new Set(citations.map((c) => c.source_file)).size;
 
   return (
     <div className="citations-container">
       <details open className="citations-details">
         <summary className="citations-summary">
-          <strong>Source Citations ({citations.length})</strong>
+          <span className="summary-left">
+            <span className="summary-icon" aria-hidden="true">📑</span>
+            <strong>Source Citations ({citations.length})</strong>
+          </span>
+          <span className="summary-meta">
+            {uniqueFiles} {uniqueFiles === 1 ? 'document' : 'documents'} cited
+          </span>
         </summary>
-        <div className="citations-list" role="list">
+        <ul className="citations-list">
           {citations.map((c, idx) => {
             const pageBadge =
               c.page_kind === 'pdf_page'
@@ -26,24 +55,44 @@ export function CitationList({ citations }) {
                 : `Page ${c.page} (${c.page_kind})`;
 
             const unitLabel = c.unit !== null && c.unit !== undefined ? `Unit ${c.unit}` : 'Unit not assigned';
+            const chunkKey = c.chunk_id || `cit-${idx}`;
 
             return (
-              <article key={c.chunk_id || idx} className="citation-card" role="listitem">
+              <li key={chunkKey} className="citation-card">
                 <div className="citation-header">
-                  <span className="citation-file">📄 {c.source_file}</span>
+                  <div className="citation-file-info">
+                    <span className="citation-icon" aria-hidden="true">
+                      {c.source_file.endsWith('.pdf') ? '📕' : '📘'}
+                    </span>
+                    <span className="citation-file">{c.source_file}</span>
+                  </div>
                   <div className="citation-tags">
                     <span className="tag unit-tag">{unitLabel}</span>
-                    <span className={`tag page-tag ${c.page_kind === 'docx_logical' ? 'docx-warn' : ''}`}>
+                    <span
+                      className={`tag page-tag ${c.page_kind === 'docx_logical' ? 'docx-warn' : 'page-pdf-verified'}`}
+                    >
                       {pageBadge}
                     </span>
                   </div>
                 </div>
-                <blockquote className="citation-snippet">“{c.snippet}”</blockquote>
 
-              </article>
+                <div className="citation-body">
+                  <blockquote className="citation-snippet">“{c.snippet}”</blockquote>
+                  <div className="citation-actions">
+                    <button
+                      type="button"
+                      className="snippet-copy-btn"
+                      onClick={() => handleCopySnippet(chunkKey, c.snippet)}
+                      title="Copy citation text"
+                    >
+                      {copiedId === chunkKey ? '✓ Copied' : '📋 Copy Snippet'}
+                    </button>
+                  </div>
+                </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       </details>
     </div>
   );

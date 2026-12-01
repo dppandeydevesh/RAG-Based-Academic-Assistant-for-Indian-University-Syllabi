@@ -42,76 +42,115 @@ async function extractErrorMessage(response) {
   }
 }
 
+async function requestJson(fetchImpl, url, options, { timeoutMs = 45000, signal } = {}) {
+  let controller = null;
+  let timer = null;
+  let onAbort = null;
+  let requestSignal = signal;
+
+  if (timeoutMs > 0 && typeof AbortController !== 'undefined') {
+    controller = new AbortController();
+    if (signal) {
+      if (signal.aborted) {
+        controller.abort();
+      } else {
+        onAbort = () => controller.abort();
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+    }
+    timer = setTimeout(() => controller.abort(), timeoutMs);
+    requestSignal = controller.signal;
+  }
+
+  try {
+    const response = await fetchImpl(url, {
+      ...options,
+      ...(requestSignal ? { signal: requestSignal } : {}),
+    });
+
+    if (!response.ok) {
+      const { message, detail, data } = await extractErrorMessage(response);
+      throw new ApiError(message, { status: response.status, detail, data });
+    }
+
+    try {
+      return await response.json();
+    } catch {
+      throw new ApiError('Server returned an unexpected non-JSON response.', {
+        status: response.status,
+        detail: null,
+        data: null,
+      });
+    }
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    if (signal && onAbort) {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+}
+
 /**
  * Fetch active subjects configured in the assistant.
  * Public endpoint: GET /subjects
  */
-export async function getSubjects({ fetchImpl = globalThis.fetch, baseUrl = '' } = {}) {
-  const url = `${baseUrl}/subjects`;
-  const response = await fetchImpl(url, {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
+export async function getSubjects({ fetchImpl = globalThis.fetch, baseUrl = '', signal, timeoutMs } = {}) {
+  return requestJson(
+    fetchImpl,
+    `${baseUrl}/subjects`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+      },
     },
-  });
-
-  if (!response.ok) {
-    const { message, detail, data } = await extractErrorMessage(response);
-    throw new ApiError(message, { status: response.status, detail, data });
-  }
-
-  return response.json();
+    { signal, timeoutMs }
+  );
 }
 
 /**
  * Authenticate with username and password.
  * Public endpoint: POST /auth/login
  */
-export async function login(username, password, { fetchImpl = globalThis.fetch, baseUrl = '' } = {}) {
-  const url = `${baseUrl}/auth/login`;
-  const response = await fetchImpl(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
+export async function login(username, password, { fetchImpl = globalThis.fetch, baseUrl = '', signal, timeoutMs } = {}) {
+  return requestJson(
+    fetchImpl,
+    `${baseUrl}/auth/login`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ username, password }),
     },
-    body: JSON.stringify({ username, password }),
-  });
-
-  if (!response.ok) {
-    const { message, detail, data } = await extractErrorMessage(response);
-    throw new ApiError(message, { status: response.status, detail, data });
-  }
-
-  return response.json();
+    { signal, timeoutMs }
+  );
 }
 
 /**
  * Submit academic query to grounded RAG pipeline.
  * Protected endpoint: POST /ask (requires Bearer token)
  */
-export async function askQuestion(payload, token, { fetchImpl = globalThis.fetch, baseUrl = '' } = {}) {
+export async function askQuestion(payload, token, { fetchImpl = globalThis.fetch, baseUrl = '', signal, timeoutMs } = {}) {
   if (!token) {
     throw new ApiError('Authentication token is required for /ask', { status: 401 });
   }
 
-  const url = `${baseUrl}/ask`;
-  const response = await fetchImpl(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${token}`,
+  return requestJson(
+    fetchImpl,
+    `${baseUrl}/ask`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const { message, detail, data } = await extractErrorMessage(response);
-    throw new ApiError(message, { status: response.status, detail, data });
-  }
-
-  return response.json();
+    { signal, timeoutMs }
+  );
 }
 
 /**
@@ -119,26 +158,23 @@ export async function askQuestion(payload, token, { fetchImpl = globalThis.fetch
  * Protected endpoint: POST /ingest (requires admin Bearer token)
  * formData must contain: file, subject, doc_type, and optional unit, year.
  */
-export async function ingestDocument(formData, token, { fetchImpl = globalThis.fetch, baseUrl = '' } = {}) {
+export async function ingestDocument(formData, token, { fetchImpl = globalThis.fetch, baseUrl = '', signal, timeoutMs = 120000 } = {}) {
   if (!token) {
     throw new ApiError('Authentication token is required for /ingest', { status: 401 });
   }
 
-  const url = `${baseUrl}/ingest`;
   // Note: Do not set Content-Type header when sending FormData; browser / fetch sets multipart boundary automatically
-  const response = await fetchImpl(url, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${token}`,
+  return requestJson(
+    fetchImpl,
+    `${baseUrl}/ingest`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: formData,
     },
-    body: formData,
-  });
-
-  if (!response.ok) {
-    const { message, detail, data } = await extractErrorMessage(response);
-    throw new ApiError(message, { status: response.status, detail, data });
-  }
-
-  return response.json();
+    { signal, timeoutMs }
+  );
 }

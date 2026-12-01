@@ -28,6 +28,9 @@ with tempfile.TemporaryDirectory(prefix="g62-frontend-smoke-") as tmp:
     env = os.environ | {
         "EMBEDDING_PROVIDER": "fake",
         "GENERATION_PROVIDER": "fake",
+        # Isolated synthetic smoke data uses one temporary subject; it is not the
+        # project's approved production subject configuration.
+        "SUBJECTS": '["Database Management Systems", "Cryptography", "Soft Computing"]',
         "JWT_SECRET": secrets.token_hex(32),
         "SQLITE_PATH": f"{tmp}/meta.sqlite3",
         "QDRANT_PATH": f"{tmp}/qdrant",

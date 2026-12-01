@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ingestDocument, ApiError } from '../api.js';
 
 /**
@@ -17,14 +17,18 @@ export function AdminUploadView({ token, subjects, onAuthExpired }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
+  const fileInputRef = useRef(null);
+  const uploadAbortRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!file || !activeSubject || !docType) return;
-
-    setLoading(true);
-    setError(null);
-    setResult(null);
 
     const formData = new FormData();
     formData.append('file', file);
@@ -33,32 +37,48 @@ export function AdminUploadView({ token, subjects, onAuthExpired }) {
 
     if (unit) {
       const parsedUnit = parseInt(unit, 10);
-      if (!isNaN(parsedUnit) && parsedUnit >= 1) {
-        formData.append('unit', parsedUnit);
+      if (Number.isNaN(parsedUnit) || parsedUnit < 1 || parsedUnit > 99) {
+        setError('Syllabus unit must be an integer between 1 and 99.');
+        return;
       }
+      formData.append('unit', parsedUnit);
     }
     if (year) {
       const parsedYear = parseInt(year, 10);
-      if (!isNaN(parsedYear)) {
-        formData.append('year', parsedYear);
+      if (Number.isNaN(parsedYear) || parsedYear < 1900 || parsedYear > 2200) {
+        setError('Academic / exam year must be between 1900 and 2200.');
+        return;
       }
+      formData.append('year', parsedYear);
     }
 
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
+    setLoading(true);
+    setError(null);
+    setResult(null);
+
     try {
-      const data = await ingestDocument(formData, token);
+      const data = await ingestDocument(formData, token, { signal: controller.signal });
       setResult(data);
       // Reset file input after successful ingestion
       setFile(null);
-      const fileInput = document.getElementById('upload-file-input');
-      if (fileInput) fileInput.value = '';
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       if (err instanceof ApiError && err.status === 401) {
-        onAuthExpired('Your session has expired. Please sign in again.');
+        onAuthExpired('Your session has expired. Please sign in again.', token);
       } else {
         setError(err.message || 'Failed to ingest and index document.');
       }
     } finally {
-      setLoading(false);
+      if (uploadAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   };
 
@@ -78,12 +98,13 @@ export function AdminUploadView({ token, subjects, onAuthExpired }) {
         <div className="form-group">
           <label htmlFor="upload-file-input">Course Document (PDF or DOCX)</label>
           <input
+            ref={fileInputRef}
             id="upload-file-input"
             type="file"
             accept=".pdf,.docx"
             required
             disabled={loading}
-            onChange={(e) => setFile(e.target.files[0] || null)}
+            onChange={(e) => setFile(e.target.files?.[0] || null)}
           />
         </div>
 

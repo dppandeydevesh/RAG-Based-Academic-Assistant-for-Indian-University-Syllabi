@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getSubjects, login, askQuestion, ingestDocument, ApiError } from '../src/api.js';
-import { getSession, saveSession, clearSession } from '../src/session.js';
+import { getSession, saveSession, clearSession, isSessionExpired } from '../src/session.js';
 
 test('getSubjects: fetches active subjects without auth header', async () => {
   let capturedUrl = null;
@@ -287,4 +287,40 @@ test('session: handles corrupted session gracefully', () => {
     },
   };
   assert.equal(getSession(mockStorage), null);
+});
+
+test('session: clears expired JWT session automatically on load', () => {
+  const pastExp = Math.floor(Date.now() / 1000) - 60;
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ sub: 'u1', role: 'student', exp: pastExp })).toString('base64url');
+  const expiredJwt = `${header}.${payload}.sig`;
+  let removed = false;
+  const mockStorage = {
+    data: { g62_academic_session: JSON.stringify({ token: expiredJwt, role: 'student', username: 'u1' }) },
+    getItem(k) {
+      return this.data[k] || null;
+    },
+    removeItem(k) {
+      removed = true;
+      delete this.data[k];
+    },
+  };
+  assert.equal(isSessionExpired({ token: expiredJwt }), true);
+  assert.equal(getSession(mockStorage), null);
+  assert.equal(removed, true);
+});
+
+test('getSubjects: surfaces actionable error on truncated non-JSON 200 payload', async () => {
+  const mockFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      throw new SyntaxError('Unexpected token <');
+    },
+  });
+
+  await assert.rejects(
+    async () => getSubjects({ fetchImpl: mockFetch }),
+    (err) => err instanceof ApiError && err.status === 200 && /non-JSON/.test(err.message)
+  );
 });

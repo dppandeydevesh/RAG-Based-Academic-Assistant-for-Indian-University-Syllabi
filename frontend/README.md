@@ -53,6 +53,7 @@ Run `make setup`, `make frontend-install`, and `make sample` first. Edit your ig
 APP_ENV=development
 EMBEDDING_PROVIDER=fake
 GENERATION_PROVIDER=fake
+SUBJECTS='["Database Management Systems", "Cryptography", "Soft Computing"]'
 SQLITE_PATH=data/cache/frontend-smoke/metadata.sqlite3
 QDRANT_PATH=data/cache/frontend-smoke/qdrant
 CACHE_DIR=data/cache/frontend-smoke/ingestion
@@ -60,6 +61,8 @@ EMBEDDING_CACHE_DIR=data/cache/frontend-smoke/embeddings
 # Generate a local JWT secret: .venv/bin/python -c "import secrets; print(secrets.token_hex(32))"
 # Set JWT_SECRET to that generated value; do not commit .env.
 ```
+
+This temporary three-subject override is only for the isolated synthetic DBMS smoke guide; keep the normal approved subjects for real project use.
 
 ### Step 2: Create Test Accounts
 Generate local student and faculty/admin accounts using the local CLI:

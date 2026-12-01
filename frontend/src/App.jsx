@@ -16,21 +16,26 @@ export function App() {
   const [loginError, setLoginError] = useState(null);
   const [authNotice, setAuthNotice] = useState(null);
 
-  const loadSubjects = useCallback(async () => {
+  const loadSubjects = useCallback(async (signal) => {
     setSubjectsLoading(true);
     setSubjectsError(null);
     try {
-      const data = await getSubjects();
+      const data = await getSubjects({ signal });
       setSubjects(data.subjects || []);
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       setSubjectsError(err.message || 'Failed to load configured subjects.');
     } finally {
-      setSubjectsLoading(false);
+      if (!signal?.aborted) {
+        setSubjectsLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadSubjects();
+    const controller = new AbortController();
+    loadSubjects(controller.signal);
+    return () => controller.abort();
   }, [loadSubjects]);
 
   const handleLogin = async ({ username, password }) => {
@@ -71,7 +76,10 @@ export function App() {
     setAuthNotice(null);
   };
 
-  const handleAuthExpired = (message) => {
+  const handleAuthExpired = (message, expiredToken) => {
+    if (expiredToken && session?.token && expiredToken !== session.token) {
+      return;
+    }
     clearSession();
     setSession(null);
     setActiveTab('query');
@@ -80,14 +88,14 @@ export function App() {
 
   return (
     <div className="app-container">
-      <main>
-        <Header
-          session={session}
-          onLogout={handleLogout}
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-        />
+      <Header
+        session={session}
+        onLogout={handleLogout}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+      />
 
+      <main>
         {authNotice && (
           <div className="alert alert-warning" role="alert">
             {authNotice}
@@ -102,7 +110,7 @@ export function App() {
             <button
               type="button"
               className="button button-small button-secondary"
-              onClick={loadSubjects}
+              onClick={() => loadSubjects()}
               disabled={subjectsLoading}
             >
               {subjectsLoading ? 'Retrying...' : 'Retry'}
@@ -129,15 +137,15 @@ export function App() {
             )}
           </>
         )}
-
-        <footer className="app-footer">
-          <p>
-            GLA University B.Tech Major Project · Target Submission: 30 November 2026.
-            <br />
-            Answers use the supplied course sources. Check the cited passages before relying on an answer.
-          </p>
-        </footer>
       </main>
+
+      <footer className="app-footer">
+        <p>
+          GLA University B.Tech Major Project · Target Submission: 30 November 2026.
+          <br />
+          Answers use the supplied course sources. Check the cited passages before relying on an answer.
+        </p>
+      </footer>
     </div>
   );
 }
