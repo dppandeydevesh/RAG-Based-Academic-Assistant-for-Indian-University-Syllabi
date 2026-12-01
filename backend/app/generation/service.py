@@ -22,6 +22,13 @@ class GroundedGenerationService:
         self.retrieval_service = retrieval_service
         self.llm_client = llm_client
 
+    def close(self) -> None:
+        """Release retrieval and LLM resources cleanly."""
+        try:
+            self.retrieval_service.close()
+        finally:
+            self.llm_client.close()
+
     def answer(
         self,
         query: str,
@@ -86,11 +93,13 @@ class GroundedGenerationService:
         retrieved_chunks: list[SearchResult],
     ) -> AskResponse:
         trimmed_answer = raw_answer.answer.strip()
+        normalized_refusal = REFUSAL_MESSAGE.casefold()
+        normalized_answer = trimmed_answer.casefold().rstrip(".!")
 
-        # Check if the model abstains or refuses
+        # Refuse when answer is blank, explicitly abstains without evidence, or has no citations.
         if (
-            trimmed_answer == REFUSAL_MESSAGE
-            or REFUSAL_MESSAGE.casefold() in trimmed_answer.casefold()
+            not trimmed_answer
+            or normalized_answer == normalized_refusal
             or not raw_answer.cited_chunk_ids
         ):
             return AskResponse(

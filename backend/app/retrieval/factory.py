@@ -9,8 +9,10 @@ from app.retrieval.bm25 import BM25Retriever
 from app.retrieval.cache import CachedEmbeddingClient, EmbeddingCache
 from app.retrieval.fake import FakeEmbeddingClient
 from app.retrieval.gemini import GeminiEmbeddingClient
+from app.retrieval.indexer import recover_pending_cleanup
 from app.retrieval.manifest import ManifestStore
 from app.retrieval.qdrant import QdrantVectorStore
+from app.retrieval.rerank import RerankerClient, TermOverlapReranker
 from app.retrieval.service import RetrievalService
 
 logger = logging.getLogger(__name__)
@@ -85,40 +87,80 @@ def create_bm25_retriever(
 ) -> BM25Retriever:
     """Instantiate a BM25 retriever populated with chunks from local storage."""
     settings = settings or Settings()
+    owns_store = vector_store is None
     store = vector_store or create_vector_store(settings)
     try:
-        chunks = store.scroll_chunks()
-    except Exception as exc:
-        logger.warning("Could not pre-load chunks for BM25 retriever from vector store: %s", exc)
-        chunks = []
-    return BM25Retriever(
-        chunks=chunks,
-        k1=settings.bm25_k1,
-        b=settings.bm25_b,
-    )
+        try:
+            chunks = store.scroll_chunks()
+        except Exception as exc:
+            logger.warning(
+                "Could not pre-load chunks for BM25 retriever from vector store: %s", exc
+            )
+            chunks = []
+        return BM25Retriever(
+            chunks=chunks,
+            k1=settings.bm25_k1,
+            b=settings.bm25_b,
+        )
+    finally:
+        if owns_store:
+            store.close()
 
 
 def create_retrieval_service(
     settings: Settings | None = None,
     *,
     embedding_client: EmbeddingClient | None = None,
-    vector_store: QdrantVectorStore | None = None,
+    vector_store: VectorStore | None = None,
     bm25_retriever: BM25Retriever | None = None,
+    reranker: RerankerClient | None = None,
+    manifest_store: ManifestStore | None = None,
 ) -> RetrievalService:
     """Create a configured hybrid retrieval service instance."""
     settings = settings or Settings()
+    owns_client = embedding_client is None
+    owns_store = vector_store is None
+    owns_manifest = manifest_store is None and vector_store is None
+
     client = embedding_client or create_embedding_client(settings)
-    store = vector_store or create_vector_store(settings)
-    bm25 = (
-        bm25_retriever
-        if bm25_retriever is not None
-        else create_bm25_retriever(settings, vector_store=store)
-    )
-    return RetrievalService(
-        embedding_client=client,
-        vector_store=store,
-        bm25_retriever=bm25,
-        default_top_k=settings.retrieval_top_k,
-        score_threshold=settings.retrieval_score_threshold,
-        rrf_k=settings.retrieval_rrf_k,
-    )
+    store: VectorStore | None = None
+    manifest: ManifestStore | None = manifest_store
+    try:
+        store = vector_store or create_vector_store(settings)
+        if manifest is None and owns_manifest:
+            manifest = create_manifest_store(settings)
+        if manifest is not None:
+            manifest.check_index_compatibility(
+                provider=client.provider,
+                model=client.model_name,
+                dimension=client.dimension,
+            )
+            recover_pending_cleanup(manifest, store)
+        bm25 = (
+            bm25_retriever
+            if bm25_retriever is not None
+            else create_bm25_retriever(settings, vector_store=store)
+        )
+        active_reranker = (
+            reranker
+            if reranker is not None
+            else (TermOverlapReranker() if getattr(settings, "enable_reranker", True) else None)
+        )
+        return RetrievalService(
+            embedding_client=client,
+            vector_store=store,
+            bm25_retriever=bm25,
+            reranker=active_reranker,
+            default_top_k=settings.retrieval_top_k,
+            score_threshold=settings.retrieval_score_threshold,
+            rrf_k=settings.retrieval_rrf_k,
+        )
+    except Exception:
+        if owns_store and store is not None:
+            store.close()
+        if owns_client:
+            client.close()
+        raise
+    finally:
+        if owns_manifest and manifest is not None:
+            manifest.close()

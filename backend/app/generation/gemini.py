@@ -133,19 +133,57 @@ class GeminiLLMClient(LLMClient):
                 last_status_code = response.status_code
 
                 if response.status_code == 200:
-                    data = response.json()
-                    candidates = data.get("candidates")
-                    if not isinstance(candidates, list) or len(candidates) == 0:
+                    try:
+                        data = response.json()
+                    except (ValueError, httpx.DecodingError) as exc:
                         raise MalformedGenerationError(
-                            "Gemini API returned no response candidates."
+                            "Gemini API returned invalid JSON payload."
+                        ) from exc
+                    if not isinstance(data, dict):
+                        raise MalformedGenerationError("Gemini API response was not a JSON object.")
+
+                    candidates = data.get("candidates")
+                    prompt_feedback = data.get("promptFeedback")
+                    if not isinstance(candidates, list) or len(candidates) == 0:
+                        block_reason = (
+                            prompt_feedback.get("blockReason")
+                            if isinstance(prompt_feedback, dict)
+                            else None
+                        )
+                        suffix = f" (blockReason: {block_reason})" if block_reason else ""
+                        raise MalformedGenerationError(
+                            f"Gemini API returned no response candidates{suffix}."
                         )
 
                     candidate = candidates[0]
-                    parts = candidate.get("content", {}).get("parts", [])
+                    if not isinstance(candidate, dict):
+                        raise MalformedGenerationError(
+                            "Gemini candidate entry was not a JSON object."
+                        )
+                    finish_reason = candidate.get("finishReason")
+                    if finish_reason in {
+                        "SAFETY",
+                        "RECITATION",
+                        "BLOCKLIST",
+                        "PROHIBITED_CONTENT",
+                        "SPII",
+                    }:
+                        raise MalformedGenerationError(
+                            f"Gemini generation blocked with finishReason '{finish_reason}'."
+                        )
+
+                    content = candidate.get("content")
+                    parts = content.get("parts") if isinstance(content, dict) else None
+                    if not isinstance(parts, list):
+                        raise MalformedGenerationError(
+                            "Gemini candidate content did not contain parts."
+                        )
                     text_parts = [
-                        p.get("text", "")
+                        p["text"]
                         for p in parts
-                        if isinstance(p, dict) and "text" in p and not p.get("thought", False)
+                        if isinstance(p, dict)
+                        and isinstance(p.get("text"), str)
+                        and not p.get("thought", False)
                     ]
                     raw_text = "".join(text_parts).strip()
                     if not raw_text:
@@ -156,6 +194,10 @@ class GeminiLLMClient(LLMClient):
                     try:
                         return RawAnswer.model_validate_json(raw_text)
                     except Exception as exc:
+                        if finish_reason == "MAX_TOKENS":
+                            logger.warning(
+                                "Gemini output truncated by MAX_TOKENS and failed JSON validation."
+                            )
                         raise MalformedGenerationError(
                             f"Model output failed RawAnswer validation: {exc}"
                         ) from exc

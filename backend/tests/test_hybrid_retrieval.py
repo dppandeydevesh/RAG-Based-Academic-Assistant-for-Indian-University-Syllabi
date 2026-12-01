@@ -380,3 +380,65 @@ def test_refresh_bm25_reloads_chunks_from_vector_store():
     assert count == 2
     assert retriever.corpus_size == 2
     mock_store.scroll_chunks.assert_called_once()
+
+
+def test_bm25_handles_punctuation_only_chunks_without_zero_division():
+    punct_chunk = _make_chunk("c-punct", "--- ... :::")
+    retriever = BM25Retriever([punct_chunk])
+    assert retriever.corpus_size == 1
+    assert retriever.search("McCulloch") == []
+
+
+def test_lexical_evidence_gate_rejects_single_boilerplate_word_match():
+    mgmt_chunk = _make_chunk(
+        "c-mgmt",
+        "UNIT I: Principles of Management\nPlanning, organizing, staffing, leading, controlling.",
+        subject="Industrial Management",
+    )
+    bm25 = BM25Retriever([mgmt_chunk])
+    mock_embed = MagicMock()
+    mock_embed.embed_query.return_value = [0.1, 0.2]
+    mock_store = MagicMock()
+    mock_store.search.return_value = []
+
+    service = RetrievalService(
+        embedding_client=mock_embed,
+        vector_store=mock_store,
+        bm25_retriever=bm25,
+        score_threshold=0.35,
+    )
+    # Only "management" (1 of 4 content terms) overlaps; must be rejected cleanly.
+    results = service.retrieve("What is the atomic mass of uranium in management?")
+    assert results == []
+
+
+def test_reranker_handles_multiline_question_blocks_and_cache_discards_non_dict(tmp_path):
+    from app.retrieval.cache import EmbeddingCache
+    from app.retrieval.rerank import TermOverlapReranker
+
+    c1 = _make_chunk("c1", "Question 1:\nCalculate Break-Even Point using fixed and variable cost.")
+    c2 = _make_chunk("c2", "General unit syllabus outline mentioning cost once.")
+    r1 = SearchResult(
+        chunk_id=c1.id,
+        document_id=c1.document_id,
+        score=0.5,
+        text=c1.text,
+        metadata=c1.metadata,
+    )
+    r2 = SearchResult(
+        chunk_id=c2.id,
+        document_id=c2.document_id,
+        score=0.6,
+        text=c2.text,
+        metadata=c2.metadata,
+    )
+    reranked = TermOverlapReranker().rerank(
+        "Calculate Break-Even Point fixed variable cost",
+        [r2, r1],
+    )
+    assert [r.chunk_id for r in reranked] == ["c1", "c2"]
+
+    cache = EmbeddingCache(tmp_path / "emb_cache")
+    (cache.cache_dir / "bad.json").write_text("[]", encoding="utf-8")
+    assert cache.get("bad") is None
+    assert not (cache.cache_dir / "bad.json").exists()

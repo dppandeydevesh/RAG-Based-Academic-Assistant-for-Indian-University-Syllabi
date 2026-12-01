@@ -2,6 +2,7 @@
 
 import logging
 import math
+import threading
 from collections.abc import Sequence
 from typing import Any
 
@@ -11,6 +12,8 @@ from app.retrieval.errors import EmbeddingProviderError
 logger = logging.getLogger(__name__)
 
 BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
+_MODEL_CACHE_LOCK = threading.Lock()
+_MODEL_CACHE: dict[str, Any] = {}
 
 
 class BGEEmbeddingClient(EmbeddingClient):
@@ -41,16 +44,23 @@ class BGEEmbeddingClient(EmbeddingClient):
     def _ensure_model(self) -> Any:
         if self._model is not None:
             return self._model
-        try:
-            from sentence_transformers import SentenceTransformer
-        except ImportError as exc:
-            raise EmbeddingProviderError(
-                "BGE embeddings require 'sentence-transformers'. Install with: uv sync --extra bge"
-            ) from exc
+        with _MODEL_CACHE_LOCK:
+            cached = _MODEL_CACHE.get(self._model_name)
+            if cached is not None:
+                self._model = cached
+                return self._model
+            try:
+                from sentence_transformers import SentenceTransformer
+            except ImportError as exc:
+                raise EmbeddingProviderError(
+                    "BGE embeddings require 'sentence-transformers'. "
+                    "Install with: uv sync --extra bge"
+                ) from exc
 
-        logger.info("Loading sentence-transformers model: %s", self._model_name)
-        self._model = SentenceTransformer(self._model_name)
-        return self._model
+            logger.info("Loading sentence-transformers model: %s", self._model_name)
+            self._model = SentenceTransformer(self._model_name)
+            _MODEL_CACHE[self._model_name] = self._model
+            return self._model
 
     def embed_texts(
         self,

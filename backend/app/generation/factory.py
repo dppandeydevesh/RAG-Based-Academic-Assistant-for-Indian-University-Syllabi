@@ -21,7 +21,7 @@ def create_llm_client(settings: Settings | None = None) -> LLMClient:
             max_retries=settings.generation_max_retries,
         )
     if settings.generation_provider == "fake":
-        return FakeLLMClient(model_name="fake-generation-v1")
+        return FakeLLMClient()
 
     raise ValueError(f"Unsupported GENERATION_PROVIDER: {settings.generation_provider}")
 

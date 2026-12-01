@@ -1,12 +1,33 @@
 """Dense and hybrid retrieval service for querying embedded academic chunks."""
 
+import math
+
 from app.retrieval.base import EmbeddingClient, SearchResult, VectorFilter, VectorStore
-from app.retrieval.bm25 import BM25Retriever
+from app.retrieval.bm25 import BM25Retriever, tokenize
 from app.retrieval.fusion import DEFAULT_RRF_K, reciprocal_rank_fusion
+from app.retrieval.rerank import RerankerClient
+
+
+def _passes_lexical_evidence_gate(query: str, text: str) -> bool:
+    """Require meaningful content-token coverage when dense similarity fails to match."""
+    query_tokens = [t for t in tokenize(query, remove_stopwords=True) if len(t) > 1]
+    if not query_tokens:
+        query_tokens = tokenize(query, remove_stopwords=False)
+    unique_query = set(query_tokens)
+    if not unique_query:
+        return False
+
+    doc_tokens = set(tokenize(text, remove_stopwords=False))
+    if len(unique_query) == 1:
+        return next(iter(unique_query)) in doc_tokens
+
+    overlap = len(unique_query & doc_tokens)
+    required = max(2, math.ceil(len(unique_query) * 0.5))
+    return overlap >= required
 
 
 class RetrievalService:
-    """Orchestrates query embedding, vector similarity search, BM25, and RRF fusion."""
+    """Orchestrates query embedding, vector similarity search, BM25, RRF fusion, and reranking."""
 
     def __init__(
         self,
@@ -14,6 +35,7 @@ class RetrievalService:
         vector_store: VectorStore,
         *,
         bm25_retriever: BM25Retriever | None = None,
+        reranker: RerankerClient | None = None,
         default_top_k: int = 5,
         score_threshold: float = 0.35,
         rrf_k: int = DEFAULT_RRF_K,
@@ -21,6 +43,7 @@ class RetrievalService:
         self.embedding_client = embedding_client
         self.vector_store = vector_store
         self.bm25_retriever = bm25_retriever
+        self.reranker = reranker
         self.default_top_k = default_top_k
         self.score_threshold = score_threshold
         self.rrf_k = rrf_k
@@ -31,6 +54,13 @@ class RetrievalService:
             return 0
         chunks = self.vector_store.scroll_chunks()
         return self.bm25_retriever.index_chunks(chunks)
+
+    def close(self) -> None:
+        """Release underlying embedding client and vector store resources."""
+        try:
+            self.embedding_client.close()
+        finally:
+            self.vector_store.close()
 
     def retrieve(
         self,
@@ -52,15 +82,24 @@ class RetrievalService:
             return []
 
         effective_top_k = top_k if top_k is not None else self.default_top_k
+        if effective_top_k < 1:
+            raise ValueError("top_k must be at least 1.")
         effective_threshold = (
             score_threshold if score_threshold is not None else self.score_threshold
+        )
+        # Fetch a wider pool before RRF/reranking when secondary stages are attached,
+        # while keeping pure dense top_k exact for direct vector search behavior.
+        candidate_k = (
+            min(max(effective_top_k * 3, effective_top_k + 10), 50)
+            if (self.bm25_retriever is not None or self.reranker is not None)
+            else effective_top_k
         )
 
         # 1. Dense retrieval channel
         query_vector = self.embedding_client.embed_query(cleaned_query)
         dense_matches = self.vector_store.search(
             query_vector,
-            top_k=effective_top_k,
+            top_k=candidate_k,
             filters=filters,
         )
 
@@ -80,18 +119,26 @@ class RetrievalService:
         ]
         dense_candidates.sort(key=lambda r: r.score, reverse=True)
 
-        # If BM25 retriever is not attached, run dense-only mode
+        # If BM25 retriever is not attached, run dense-only mode (with optional rerank)
         if self.bm25_retriever is None:
+            if self.reranker is not None and dense_candidates:
+                dense_candidates = self.reranker.rerank(cleaned_query, dense_candidates)
             return dense_candidates[:effective_top_k]
 
         # 2. Sparse BM25 retrieval channel
         bm25_matches = self.bm25_retriever.search(
             cleaned_query,
-            top_k=effective_top_k,
+            top_k=candidate_k,
             filters=filters,
         )
-        # Lexical evidence gate: chunks with score <= 0.0 have no lexical overlap
-        bm25_candidates = [m for m in bm25_matches if m.score > 0.0]
+        # Lexical evidence gate: chunks with score <= 0.0 have no lexical overlap;
+        # when dense retrieval finds nothing, require meaningful multi-term coverage too.
+        bm25_candidates = [
+            m
+            for m in bm25_matches
+            if m.score > 0.0
+            and (dense_candidates or _passes_lexical_evidence_gate(cleaned_query, m.text))
+        ]
 
         # 3. Gating assertion across channels
         if not dense_candidates and not bm25_candidates:
@@ -102,4 +149,9 @@ class RetrievalService:
             [dense_candidates, bm25_candidates],
             k=self.rrf_k,
         )
+
+        # 5. Optional explainable lexical reranking
+        if self.reranker is not None and fused:
+            fused = self.reranker.rerank(cleaned_query, fused)
+
         return fused[:effective_top_k]

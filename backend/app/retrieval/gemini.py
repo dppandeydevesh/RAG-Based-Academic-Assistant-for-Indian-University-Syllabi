@@ -113,7 +113,14 @@ class GeminiEmbeddingClient(EmbeddingClient):
                 last_status_code = response.status_code
 
                 if response.status_code == 200:
-                    data = response.json()
+                    try:
+                        data = response.json()
+                    except (ValueError, httpx.DecodingError) as exc:
+                        raise EmbeddingProviderError(
+                            "Gemini API returned invalid JSON payload."
+                        ) from exc
+                    if not isinstance(data, dict):
+                        raise EmbeddingProviderError("Gemini API response was not a JSON object.")
                     raw_embeddings = data.get("embeddings")
                     if not isinstance(raw_embeddings, list):
                         raise EmbeddingProviderError(
@@ -126,6 +133,10 @@ class GeminiEmbeddingClient(EmbeddingClient):
                         )
                     results: list[list[float]] = []
                     for item in raw_embeddings:
+                        if not isinstance(item, dict):
+                            raise EmbeddingProviderError(
+                                "Gemini API embedding item was not a JSON object."
+                            )
                         values = item.get("values")
                         actual_len = len(values) if isinstance(values, list) else None
                         if not isinstance(values, list) or actual_len != self._dimension:

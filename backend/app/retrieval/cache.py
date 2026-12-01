@@ -44,6 +44,10 @@ class EmbeddingCache:
             return None
         try:
             data = json.loads(target.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                logger.warning("Corrupted JSON payload in cache %s; discarding.", key)
+                target.unlink(missing_ok=True)
+                return None
             vector = data.get("vector")
             if not isinstance(vector, list) or not all(
                 isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)

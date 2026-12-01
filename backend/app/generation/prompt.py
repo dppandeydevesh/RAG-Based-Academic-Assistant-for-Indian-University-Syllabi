@@ -25,9 +25,31 @@ SYSTEM_INSTRUCTION = (
     "5. Citations: Every factual statement must be supported by citations. Return the list of "
     "chunk IDs that directly support your answer in `cited_chunk_ids`. Only cite chunk IDs from "
     "the provided passages. Do not invent chunk IDs.\n"
-    '6. Format: Output MUST be valid JSON conforming to the schema with fields "answer" '
+    "6. Structure: When answering, structure the `answer` string with clear section headers:\n"
+    "   ### 📋 Identified Syllabus Question\n"
+    "   *<Specific question or syllabus topic from the passages>*\n\n"
+    "   ### 💡 Grounded Academic Answer & Core Concepts\n"
+    "   <Structured academic explanation with clear bullet points and bold concepts>\n"
+    '7. JSON Output: Output MUST be valid JSON conforming to the schema with fields "answer" '
     '(string) and "cited_chunk_ids" (array of strings).'
 )
+
+
+_PASSAGE_BOUNDARY_TOKENS = (
+    "=== BEGIN UNTRUSTED REFERENCE PASSAGES ===",
+    "=== END UNTRUSTED REFERENCE PASSAGES ===",
+    "--- START PASSAGE CONTENT ---",
+    "--- END PASSAGE CONTENT ---",
+)
+
+
+def _sanitize_untrusted_text(text: str) -> str:
+    """Neutralize delimiter spoof strings inside retrieved document chunks."""
+    sanitized = text
+    for marker in _PASSAGE_BOUNDARY_TOKENS:
+        if marker in sanitized:
+            sanitized = sanitized.replace(marker, "[redacted-delimiter]")
+    return sanitized
 
 
 def format_context_passages(context_chunks: Sequence[SearchResult]) -> str:
@@ -47,7 +69,8 @@ def format_context_passages(context_chunks: Sequence[SearchResult]) -> str:
             f"\n[Passage {idx} | ID: {chunk.chunk_id}]\n"
             f"Source: {meta.source_file} | Page: {meta.page} ({meta.page_kind}) | {unit_str}"
         )
-        body = f"--- START PASSAGE CONTENT ---\n{chunk.text}\n--- END PASSAGE CONTENT ---"
+        safe_body = _sanitize_untrusted_text(chunk.text)
+        body = f"--- START PASSAGE CONTENT ---\n{safe_body}\n--- END PASSAGE CONTENT ---"
         formatted_parts.append(header)
         formatted_parts.append(body)
 

@@ -1,4 +1,8 @@
-"""Deterministic fake LLM client for offline tests."""
+"""Deterministic offline LLM double for tests and local smoke checks.
+
+This client never supplies academic facts from memory. Without an explicit canned
+test response, it returns a short excerpt copied from a retrieved passage.
+"""
 
 from collections.abc import Callable, Sequence
 
@@ -8,20 +12,16 @@ from app.retrieval.base import SearchResult
 
 
 class FakeLLMClient(LLMClient):
-    """Deterministic, offline fake LLM client for testing without credentials or network calls."""
+    """Return configured test answers or source text, without making factual claims."""
 
     def __init__(
         self,
         *,
-        model_name: str = "fake-generation-v1",
         canned_answers: dict[str, RawAnswer] | None = None,
-        handler: Callable[[str, Sequence[SearchResult]], RawAnswer] | None = None,
-        error_to_raise: Exception | None = None,
+        answer_factory: Callable[[str, Sequence[SearchResult]], RawAnswer] | None = None,
     ) -> None:
-        self._model_name = model_name
         self._canned_answers = canned_answers or {}
-        self._handler = handler
-        self._error_to_raise = error_to_raise
+        self._answer_factory = answer_factory
 
     @property
     def provider(self) -> str:
@@ -29,30 +29,28 @@ class FakeLLMClient(LLMClient):
 
     @property
     def model_name(self) -> str:
-        return self._model_name
+        return "deterministic-source-excerpt"
 
     def generate_raw_answer(
         self,
         query: str,
         context_chunks: Sequence[SearchResult],
     ) -> RawAnswer:
-        if self._error_to_raise is not None:
-            raise self._error_to_raise
-
-        if self._handler is not None:
-            return self._handler(query, context_chunks)
-
+        """Use an explicit fixture, or quote the first retrieved passage verbatim."""
         if query in self._canned_answers:
             return self._canned_answers[query]
-
-        # If context is empty or query asks for refusal
-        if not context_chunks or "refuse" in query.lower() or "unsupported" in query.lower():
+        if query.strip().casefold().startswith(("unsupported:", "refuse:")):
+            return RawAnswer(answer=REFUSAL_MESSAGE, cited_chunk_ids=[])
+        if self._answer_factory is not None:
+            return self._answer_factory(query, context_chunks)
+        if not context_chunks:
             return RawAnswer(answer=REFUSAL_MESSAGE, cited_chunk_ids=[])
 
-        # Default source-grounded response citing available chunks
-        first_chunk = context_chunks[0]
-        summary = first_chunk.text.split("\n")[0].strip()
+        chunk = context_chunks[0]
+        excerpt = chunk.text.strip()[:800]
+        if not excerpt:
+            return RawAnswer(answer=REFUSAL_MESSAGE, cited_chunk_ids=[])
         return RawAnswer(
-            answer=f"According to the provided sources: {summary}",
-            cited_chunk_ids=[first_chunk.chunk_id],
+            answer=f"Offline source excerpt (no generated answer):\n\n{excerpt}",
+            cited_chunk_ids=[chunk.chunk_id],
         )

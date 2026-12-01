@@ -3,6 +3,7 @@
 import logging
 import math
 import re
+import threading
 from collections.abc import Sequence
 
 from rank_bm25 import BM25Okapi
@@ -38,21 +39,38 @@ DEFAULT_STOPWORDS: frozenset[str] = frozenset(
         "below",
         "between",
         "both",
+        "briefly",
         "but",
         "by",
+        "calculate",
         "can",
+        "compare",
+        "contrast",
         "could",
+        "define",
+        "describe",
+        "detail",
+        "details",
+        "determine",
         "did",
+        "differentiate",
+        "discuss",
         "do",
         "does",
         "doing",
         "down",
         "during",
         "each",
+        "elaborate",
+        "enumerate",
+        "example",
+        "examples",
+        "explain",
         "few",
         "for",
         "from",
         "further",
+        "give",
         "had",
         "has",
         "have",
@@ -68,6 +86,7 @@ DEFAULT_STOPWORDS: frozenset[str] = frozenset(
         "how",
         "i",
         "if",
+        "illustrate",
         "in",
         "into",
         "is",
@@ -75,9 +94,14 @@ DEFAULT_STOPWORDS: frozenset[str] = frozenset(
         "its",
         "itself",
         "just",
+        "justify",
+        "list",
+        "many",
         "me",
+        "mention",
         "more",
         "most",
+        "much",
         "my",
         "myself",
         "no",
@@ -95,13 +119,16 @@ DEFAULT_STOPWORDS: frozenset[str] = frozenset(
         "ours",
         "ourselves",
         "out",
+        "outline",
         "over",
         "own",
         "same",
         "she",
+        "short",
         "should",
         "so",
         "some",
+        "state",
         "such",
         "than",
         "that",
@@ -122,6 +149,7 @@ DEFAULT_STOPWORDS: frozenset[str] = frozenset(
         "under",
         "until",
         "up",
+        "using",
         "very",
         "was",
         "wasn",
@@ -137,6 +165,7 @@ DEFAULT_STOPWORDS: frozenset[str] = frozenset(
         "why",
         "with",
         "would",
+        "write",
         "you",
         "your",
     }
@@ -189,6 +218,7 @@ class BM25Retriever:
         self.b = b
         self.epsilon = epsilon
         self.remove_stopwords = remove_stopwords
+        self._lock = threading.RLock()
         self._chunks: list[Chunk] = []
         self._bm25: SafeBM25Okapi | None = None
 
@@ -198,25 +228,31 @@ class BM25Retriever:
     @property
     def corpus_size(self) -> int:
         """Return the number of chunks currently indexed in BM25."""
-        return len(self._chunks)
+        with self._lock:
+            return len(self._chunks)
 
     def index_chunks(self, chunks: Sequence[Chunk]) -> int:
         """Build the in-memory BM25 index over the provided academic chunks."""
-        self._chunks = list(chunks)
-        if not self._chunks:
-            self._bm25 = None
-            return 0
+        with self._lock:
+            self._chunks = list(chunks)
+            if not self._chunks:
+                self._bm25 = None
+                return 0
 
-        tokenized_corpus = [
-            tokenize(chunk.text, remove_stopwords=self.remove_stopwords) for chunk in self._chunks
-        ]
-        self._bm25 = SafeBM25Okapi(
-            tokenized_corpus,
-            k1=self.k1,
-            b=self.b,
-            epsilon=self.epsilon,
-        )
-        return len(self._chunks)
+            tokenized_corpus = [
+                tokenize(chunk.text, remove_stopwords=self.remove_stopwords)
+                for chunk in self._chunks
+            ]
+            if not any(tokenized_corpus):
+                self._bm25 = None
+                return len(self._chunks)
+            self._bm25 = SafeBM25Okapi(
+                tokenized_corpus,
+                k1=self.k1,
+                b=self.b,
+                epsilon=self.epsilon,
+            )
+            return len(self._chunks)
 
     @staticmethod
     def _matches_filters(chunk: Chunk, filters: VectorFilter | None) -> bool:
@@ -224,6 +260,12 @@ class BM25Retriever:
             return True
         meta = chunk.metadata
         if filters.subject is not None and meta.subject != filters.subject:
+            return False
+        if (
+            filters.subject is None
+            and filters.allowed_subjects is not None
+            and meta.subject not in filters.allowed_subjects
+        ):
             return False
         if filters.doc_type is not None and meta.doc_type != filters.doc_type:
             return False
@@ -248,8 +290,8 @@ class BM25Retriever:
         passages do not pass the lexical evidence gate.
         Preserves exact stored chunk text and metadata provenance.
         """
-        if not self._chunks or self._bm25 is None:
-            return []
+        if top_k < 1:
+            raise ValueError("top_k must be at least 1.")
 
         cleaned_query = query.strip()
         if not cleaned_query:
@@ -259,18 +301,21 @@ class BM25Retriever:
         if not query_tokens:
             return []
 
-        scores = self._bm25.get_scores(query_tokens)
-        candidates: list[tuple[float, str, Chunk]] = []
+        with self._lock:
+            if not self._chunks or self._bm25 is None:
+                return []
+            scores = self._bm25.get_scores(query_tokens)
+            candidates: list[tuple[float, str, Chunk]] = []
 
-        for chunk, score in zip(self._chunks, scores, strict=True):
-            score_val = float(score)
-            # Lexical evidence gate: zero or negative score means no lexical overlap
-            if score_val <= 0.0:
-                continue
-            if not self._matches_filters(chunk, filters):
-                continue
-            # Deterministic ordering tuple: (-score, chunk_id, chunk)
-            candidates.append((score_val, chunk.id, chunk))
+            for chunk, score in zip(self._chunks, scores, strict=True):
+                score_val = float(score)
+                # Lexical evidence gate: zero or negative score means no lexical overlap
+                if score_val <= 0.0:
+                    continue
+                if not self._matches_filters(chunk, filters):
+                    continue
+                # Deterministic ordering tuple: (-score, chunk_id, chunk)
+                candidates.append((score_val, chunk.id, chunk))
 
         # Sort by score descending; break ties deterministically by chunk_id ascending
         candidates.sort(key=lambda item: (-item[0], item[1]))

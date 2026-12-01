@@ -1,6 +1,7 @@
 """Qdrant local embedded vector store implementing the VectorStore interface."""
 
 import logging
+import threading
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -10,6 +11,7 @@ from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    MatchAny,
     MatchValue,
     PointIdsList,
     PointStruct,
@@ -41,6 +43,8 @@ class QdrantVectorStore(VectorStore):
         self.path = Path(path) if isinstance(path, str) and path != ":memory:" else path
         self.collection_name = collection_name
         self.dimension = dimension
+        self._lock = threading.RLock()
+        self._closed = False
 
         if client is not None:
             self._client = client
@@ -54,23 +58,34 @@ class QdrantVectorStore(VectorStore):
         self._ensure_collection()
 
     def _ensure_collection(self) -> None:
-        collections = [c.name for c in self._client.get_collections().collections]
-        if self.collection_name in collections:
-            info = self._client.get_collection(self.collection_name)
-            params = info.config.params.vectors
-            stored_size = getattr(params, "size", None)
-            if stored_size is None and isinstance(params, dict):
-                stored_size = params.get("size")
-            if stored_size is not None and stored_size != self.dimension:
-                raise IndexIncompatibilityError(
-                    f"Qdrant collection '{self.collection_name}' was configured with dimension "
-                    f"{stored_size}, but current settings require {self.dimension}."
+        with self._lock:
+            collections = [c.name for c in self._client.get_collections().collections]
+            if self.collection_name in collections:
+                info = self._client.get_collection(self.collection_name)
+                params = info.config.params.vectors
+                stored_size = getattr(params, "size", None)
+                if stored_size is None and isinstance(params, dict):
+                    stored_size = params.get("size")
+                if stored_size is not None and stored_size != self.dimension:
+                    raise IndexIncompatibilityError(
+                        f"Qdrant collection '{self.collection_name}' was configured with dimension "
+                        f"{stored_size}, but current settings require {self.dimension}."
+                    )
+                stored_distance = getattr(params, "distance", None)
+                if stored_distance is None and isinstance(params, dict):
+                    stored_distance = params.get("distance")
+                if stored_distance is not None:
+                    normalized_distance = getattr(stored_distance, "value", stored_distance)
+                    if str(normalized_distance).casefold() != Distance.COSINE.value.casefold():
+                        raise IndexIncompatibilityError(
+                            f"Qdrant collection '{self.collection_name}' uses distance metric "
+                            f"'{normalized_distance}', but COSINE is required."
+                        )
+            else:
+                self._client.create_collection(
+                    collection_name=self.collection_name,
+                    vectors_config=VectorParams(size=self.dimension, distance=Distance.COSINE),
                 )
-        else:
-            self._client.create_collection(
-                collection_name=self.collection_name,
-                vectors_config=VectorParams(size=self.dimension, distance=Distance.COSINE),
-            )
 
     def upsert(
         self,
@@ -108,7 +123,8 @@ class QdrantVectorStore(VectorStore):
                 )
             )
 
-        self._client.upsert(collection_name=self.collection_name, points=points)
+        with self._lock:
+            self._client.upsert(collection_name=self.collection_name, points=points)
         return len(points)
 
     @staticmethod
@@ -119,6 +135,13 @@ class QdrantVectorStore(VectorStore):
         if filters.subject is not None:
             conditions.append(
                 FieldCondition(key="subject", match=MatchValue(value=filters.subject))
+            )
+        elif filters.allowed_subjects:
+            conditions.append(
+                FieldCondition(
+                    key="subject",
+                    match=MatchAny(any=list(filters.allowed_subjects)),
+                )
             )
         if filters.doc_type is not None:
             conditions.append(
@@ -141,6 +164,8 @@ class QdrantVectorStore(VectorStore):
         top_k: int = 5,
         filters: VectorFilter | None = None,
     ) -> list[SearchResult]:
+        if top_k < 1:
+            raise ValueError("top_k must be at least 1.")
         if len(query_vector) != self.dimension:
             raise ValueError(
                 f"Query vector dimension {len(query_vector)} does not match "
@@ -149,13 +174,14 @@ class QdrantVectorStore(VectorStore):
 
         query_filter = self._build_query_filter(filters)
 
-        response = self._client.query_points(
-            collection_name=self.collection_name,
-            query=list(query_vector),
-            limit=top_k,
-            query_filter=query_filter,
-            with_payload=True,
-        )
+        with self._lock:
+            response = self._client.query_points(
+                collection_name=self.collection_name,
+                query=list(query_vector),
+                limit=top_k,
+                query_filter=query_filter,
+                with_payload=True,
+            )
 
         results: list[SearchResult] = []
         for pt in response.points:
@@ -176,21 +202,23 @@ class QdrantVectorStore(VectorStore):
         if not chunk_ids:
             return 0
         point_ids = [chunk_id_to_point_id(cid) for cid in chunk_ids]
-        self._client.delete(
-            collection_name=self.collection_name,
-            points_selector=PointIdsList(points=point_ids),
-        )
+        with self._lock:
+            self._client.delete(
+                collection_name=self.collection_name,
+                points_selector=PointIdsList(points=point_ids),
+            )
         return len(point_ids)
 
     def get_chunks(self, chunk_ids: Sequence[str]) -> list[Chunk]:
         if not chunk_ids:
             return []
         point_ids = [chunk_id_to_point_id(cid) for cid in chunk_ids]
-        records = self._client.retrieve(
-            collection_name=self.collection_name,
-            ids=point_ids,
-            with_payload=True,
-        )
+        with self._lock:
+            records = self._client.retrieve(
+                collection_name=self.collection_name,
+                ids=point_ids,
+                with_payload=True,
+            )
         chunks: list[Chunk] = []
         for record in records:
             payload = record.payload or {}
@@ -206,7 +234,8 @@ class QdrantVectorStore(VectorStore):
         return chunks
 
     def count(self) -> int:
-        return self._client.count(collection_name=self.collection_name).count
+        with self._lock:
+            return self._client.count(collection_name=self.collection_name).count
 
     def scroll_chunks(
         self,
@@ -218,33 +247,37 @@ class QdrantVectorStore(VectorStore):
         offset = None
         batch_limit = 100 if limit is None else max(1, min(limit, 100))
 
-        while True:
-            records, next_offset = self._client.scroll(
-                collection_name=self.collection_name,
-                scroll_filter=query_filter,
-                limit=batch_limit,
-                offset=offset,
-                with_payload=True,
-                with_vectors=False,
-            )
-            for record in records:
-                payload = record.payload or {}
-                chunks.append(
-                    Chunk(
-                        id=payload["chunk_id"],
-                        document_id=payload["document_id"],
-                        text=payload["text"],
-                        token_count=payload["token_count"],
-                        metadata=ChunkMetadata.model_validate(payload["metadata"]),
-                    )
+        with self._lock:
+            while True:
+                records, next_offset = self._client.scroll(
+                    collection_name=self.collection_name,
+                    scroll_filter=query_filter,
+                    limit=batch_limit,
+                    offset=offset,
+                    with_payload=True,
+                    with_vectors=False,
                 )
-                if limit is not None and len(chunks) >= limit:
-                    return chunks[:limit]
-            if next_offset is None or not records:
-                break
-            offset = next_offset
+                for record in records:
+                    payload = record.payload or {}
+                    chunks.append(
+                        Chunk(
+                            id=payload["chunk_id"],
+                            document_id=payload["document_id"],
+                            text=payload["text"],
+                            token_count=payload["token_count"],
+                            metadata=ChunkMetadata.model_validate(payload["metadata"]),
+                        )
+                    )
+                    if limit is not None and len(chunks) >= limit:
+                        return chunks[:limit]
+                if next_offset is None or not records:
+                    break
+                offset = next_offset
 
         return chunks
 
     def close(self) -> None:
-        self._client.close()
+        with self._lock:
+            if not self._closed:
+                self._client.close()
+                self._closed = True

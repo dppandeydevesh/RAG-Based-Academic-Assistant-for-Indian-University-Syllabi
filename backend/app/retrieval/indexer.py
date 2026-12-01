@@ -59,6 +59,8 @@ class IndexPipeline:
     def _extract_document_tags(self, result: IngestionResult) -> DocumentTags:
         if not result.chunks:
             raise ValueError(f"Ingestion result {result.source_file} has no chunks to index.")
+        if result.tags is not None:
+            return result.tags
         first = result.chunks[0].metadata
         units = {c.metadata.unit for c in result.chunks}
         common_unit = units.pop() if len(units) == 1 else None
@@ -111,8 +113,9 @@ class IndexPipeline:
         # 4. Commit updated manifest to SQLite
         new_chunk_ids = [chunk.id for chunk in result.chunks]
         old_set = set(existing.chunk_ids) if existing is not None else set()
+        prior_pending = set(existing.pending_delete_ids) if existing is not None else set()
         new_set = set(new_chunk_ids)
-        obsolete_ids = list(old_set - new_set)
+        obsolete_ids = list((old_set | prior_pending) - new_set)
         try:
             self.manifest_store.record_manifest(
                 replacement_key=replacement_key,
