@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { askQuestion, ApiError } from '../api.js';
 import { CitationList } from './CitationList.jsx';
 
-const OFFLINE_EXCERPT_PREFIX = 'Offline source excerpt (no generated answer):';
+const MAX_QUERY_LEN = 2000;
+const DIRECT_EXCERPT_PREFIX = 'Offline source excerpt (no generated answer):';
 
 const SUGGESTED_QUESTIONS = [
   {
@@ -40,7 +41,7 @@ const SUGGESTED_QUESTIONS = [
 ];
 
 /**
- * Renders inline markdown bold (**text**) and inline code (`code`) safely.
+ * Renders inline markdown bold (**text**) cleanly without injecting HTML.
  */
 function renderInlineMarkdown(text) {
   if (!text) return null;
@@ -58,16 +59,24 @@ function renderInlineMarkdown(text) {
 }
 
 /**
- * Parses structured academic answers into Question and Solution sections without truncating nested ### headings.
+ * Parses structured academic answers into Question and Solution sections without truncating nested headings.
  */
 export function parseAcademicAnswer(text) {
   if (!text) return { question: null, answer: '' };
 
-  const qMarker = /###\s*(?:📋\s*)?(?:Identified Syllabus Question|Matched Exam Question|Matched Syllabus Topic)/i;
-  const aMarker = /###\s*(?:💡\s*)?(?:Grounded Academic Answer & Core Concepts|Grounded Academic Answer|Academic Answer & Core Concepts|Academic Answer|Core Concepts)/i;
+  let normalized = text.trim();
+  if (normalized.startsWith(DIRECT_EXCERPT_PREFIX)) {
+    normalized = normalized.slice(DIRECT_EXCERPT_PREFIX.length).trim();
+  }
+  normalized = normalized.replace(/^["“]+|["”]+$/g, '').trim();
 
-  const qMatch = qMarker.exec(text);
-  const afterQ = qMatch ? text.slice(qMatch.index + qMatch[0].length) : null;
+  const qMarker =
+    /###\s*(?:📋\s*)?(?:Identified Syllabus Question|Matched Exam Question|Matched Syllabus Topic)/i;
+  const aMarker =
+    /###\s*(?:💡\s*)?(?:Grounded Academic Answer & Core Concepts|Grounded Academic Answer|Academic Answer & Core Concepts|Academic Answer|Core Concepts)/i;
+
+  const qMatch = qMarker.exec(normalized);
+  const afterQ = qMatch ? normalized.slice(qMatch.index + qMatch[0].length) : null;
   const aMatch = afterQ !== null ? aMarker.exec(afterQ) : null;
 
   if (qMatch && aMatch) {
@@ -94,13 +103,12 @@ export function parseAcademicAnswer(text) {
 
   return {
     question: null,
-    answer: text,
+    answer: normalized,
   };
 }
 
 /**
- * Parses a structured list item label without breaking hyphenated technical terms (e.g. McCulloch-Pitts).
- * Returns `{ heading, body }` only for explicit `**Title:** ...` or `Title: ...` formats; otherwise returns `{ heading: null, body }`.
+ * Splits explicit bold/colon list headings without breaking hyphenated terms (e.g. McCulloch-Pitts).
  */
 function splitListHeading(content) {
   const boldHeadingMatch = content.match(/^\*\*([^*]+?)\*\*\s*(?:[:–—]\s*)?(.*)$/);
@@ -122,15 +130,18 @@ function splitListHeading(content) {
 }
 
 function renderListEntry(item, key) {
+  const { heading, body } = splitListHeading(item.content);
   if (item.kind === 'numbered') {
-    const { heading, body } = splitListHeading(item.content);
     return (
       <div key={key} className="academic-point-card">
         <span className="point-number-badge">{item.num}</span>
         <div className="point-content">
           {heading ? (
             <>
-              <strong className="point-heading">{heading}{body ? ': ' : ''}</strong>
+              <strong className="point-heading">
+                {heading}
+                {body ? ': ' : ''}
+              </strong>
               {body && <span className="point-desc">{renderInlineMarkdown(body)}</span>}
             </>
           ) : (
@@ -141,14 +152,18 @@ function renderListEntry(item, key) {
     );
   }
 
-  const { heading, body } = splitListHeading(item.content);
   return (
     <div key={key} className="academic-bullet-card">
-      <span className="bullet-disc" aria-hidden="true">•</span>
+      <span className="bullet-disc" aria-hidden="true">
+        •
+      </span>
       <div className="bullet-content">
         {heading ? (
           <>
-            <strong className="point-heading">{heading}{body ? ': ' : ''}</strong>
+            <strong className="point-heading">
+              {heading}
+              {body ? ': ' : ''}
+            </strong>
             {body && <span className="point-desc">{renderInlineMarkdown(body)}</span>}
           </>
         ) : (
@@ -160,8 +175,98 @@ function renderListEntry(item, key) {
 }
 
 /**
- * Enhanced answer renderer: cleanly separates Identified Exam Question and Grounded Academic Answer
- * while preserving hyphenated technical words, single-newline lists, and nested headings.
+ * Groups consecutive soft-wrapped prose lines within a block so PDF line breaks unwrap cleanly
+ * while keeping headings, lists, and exam question cards distinct.
+ */
+function parseStructuredLines(lines) {
+  const blocks = [];
+  let proseBuffer = [];
+  let activeQuestion = null;
+
+  const flushProse = () => {
+    if (proseBuffer.length === 0) return;
+    blocks.push({ kind: 'prose', text: proseBuffer.join(' ') });
+    proseBuffer = [];
+  };
+
+  const flushQuestion = () => {
+    if (!activeQuestion) return;
+    blocks.push({
+      kind: 'exam_question',
+      number: activeQuestion.number,
+      meta: activeQuestion.meta,
+      text: activeQuestion.lines.join(' '),
+    });
+    activeQuestion = null;
+  };
+
+  lines.forEach((rawLine) => {
+    const line = rawLine.trim();
+    if (!line) return;
+
+    const unitMatch = line.match(/^(?:UNIT|MODULE)\s+([IVXLCDM\d]+)\s*[:.\-–—]?\s*(.*)$/i);
+    if (unitMatch) {
+      flushProse();
+      flushQuestion();
+      blocks.push({
+        kind: 'unit_eyebrow',
+        label: `Unit ${unitMatch[1].toUpperCase()}`,
+        title: unitMatch[2].trim(),
+      });
+      return;
+    }
+
+    const topicMatch = line.match(/^Topic\s*:\s*(.+)$/i);
+    if (topicMatch) {
+      flushProse();
+      flushQuestion();
+      blocks.push({ kind: 'topic_heading', text: topicMatch[1].trim() });
+      return;
+    }
+
+    const examQMatch = line.match(/^Question\s+(\d+)\s*(?:\(([^)]+)\))?\s*[:.\-]?\s*(.*)$/i);
+    if (examQMatch) {
+      flushProse();
+      flushQuestion();
+      activeQuestion = {
+        number: `Question ${examQMatch[1]}`,
+        meta: examQMatch[2] ? examQMatch[2].replace(/\s*,\s*/g, ' · ').trim() : '',
+        lines: examQMatch[3].trim() ? [examQMatch[3].trim()] : [],
+      };
+      return;
+    }
+
+    const numMatch = line.match(/^(\d+)\.\s+(.+)$/);
+    if (numMatch) {
+      flushProse();
+      flushQuestion();
+      blocks.push({ kind: 'numbered', num: numMatch[1], content: numMatch[2] });
+      return;
+    }
+
+    const bulletMatch = line.match(/^[-*•]\s+(.+)$/);
+    if (bulletMatch) {
+      flushProse();
+      flushQuestion();
+      blocks.push({ kind: 'bullet', content: bulletMatch[1] });
+      return;
+    }
+
+    if (activeQuestion) {
+      activeQuestion.lines.push(line);
+    } else {
+      proseBuffer.push(line);
+    }
+  });
+
+  flushProse();
+  flushQuestion();
+  return blocks;
+}
+
+/**
+ * Editorial academic answer formatter preserving identified question callouts,
+ * structured lists, formulas, unwrapped prose, and hyphenated technical terms.
  */
 export function FormattedAnswer({ text }) {
   if (!text) return null;
@@ -180,7 +285,10 @@ export function FormattedAnswer({ text }) {
       );
     }
 
-    const lines = trimmedPara.split('\n').map((l) => l.trim()).filter(Boolean);
+    const lines = trimmedPara
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
     if (lines.length === 0) return null;
 
     if (/^#{3,4}\s+/.test(lines[0])) {
@@ -198,98 +306,88 @@ export function FormattedAnswer({ text }) {
       return (
         <div key={pIdx} className="solution-subtitle-block">
           <h4 className="solution-subtitle">{lines[0].replace(/\*\*/g, '').trim()}</h4>
-          {lines.slice(1).length > 0 && renderParagraphBlock(lines.slice(1).join('\n'), `${pIdx}-body`)}
+          {lines.slice(1).length > 0 &&
+            renderParagraphBlock(lines.slice(1).join('\n'), `${pIdx}-body`)}
         </div>
       );
     }
 
-    if (/^Question\s+\d+/i.test(lines[0])) {
-      return (
-        <div key={pIdx} className="legacy-question-highlight">
-          <span className="legacy-q-tag">EXAM TOPIC</span>
-          <strong>{trimmedPara}</strong>
-        </div>
-      );
-    }
-
-    const nodes = [];
-    let textBuffer = [];
-
-    const flushText = (suffix) => {
-      if (textBuffer.length === 0) return;
-      nodes.push(
-        <p key={`${pIdx}-txt-${suffix}`} className="solution-text-line">
-          {renderInlineMarkdown(textBuffer.join('\n'))}
-        </p>
-      );
-      textBuffer = [];
-    };
-
-    lines.forEach((line, lIdx) => {
-      const numMatch = line.match(/^(\d+)\.\s+(.+)$/);
-      const bulletMatch = line.match(/^[-*•]\s+(.+)$/);
-      if (numMatch) {
-        flushText(lIdx);
-        nodes.push(renderListEntry({ kind: 'numbered', num: numMatch[1], content: numMatch[2] }, `${pIdx}-n-${lIdx}`));
-      } else if (bulletMatch) {
-        flushText(lIdx);
-        nodes.push(renderListEntry({ kind: 'bullet', content: bulletMatch[1] }, `${pIdx}-b-${lIdx}`));
-      } else {
-        textBuffer.push(line);
+    const blocks = parseStructuredLines(lines);
+    const rendered = blocks.map((block, bIdx) => {
+      const key = `${pIdx}-b-${bIdx}`;
+      if (block.kind === 'unit_eyebrow') {
+        return (
+          <div key={key} className="syllabus-unit-row">
+            <span className="syllabus-unit-pill">{block.label}</span>
+            {block.title && <span className="syllabus-unit-title">{block.title}</span>}
+          </div>
+        );
       }
+      if (block.kind === 'topic_heading') {
+        return (
+          <p key={key} className="syllabus-topic-line">
+            {block.text}
+          </p>
+        );
+      }
+      if (block.kind === 'exam_question') {
+        return (
+          <div key={key} className="exam-question-card">
+            <div className="exam-question-head">
+              <span className="exam-question-num">{block.number}</span>
+              {block.meta && <span className="exam-question-meta">{block.meta}</span>}
+            </div>
+            {block.text && <p className="exam-question-body">{renderInlineMarkdown(block.text)}</p>}
+          </div>
+        );
+      }
+      if (block.kind === 'numbered' || block.kind === 'bullet') {
+        return renderListEntry(block, key);
+      }
+      return <p key={key}>{renderInlineMarkdown(block.text)}</p>;
     });
-    flushText('end');
 
-    return nodes.length === 1 ? nodes[0] : <div key={pIdx} className="solution-paragraph-group">{nodes}</div>;
+    return rendered.length === 1 ? (
+      rendered[0]
+    ) : (
+      <div key={pIdx} className="solution-paragraph-group">
+        {rendered}
+      </div>
+    );
   };
 
   return (
     <div className="academic-answer-container">
-      {/* 1. Distinct Identified Syllabus / Exam Question Callout */}
       {question && (
-        <section className="matched-question-card" aria-label="Identified Exam Question">
-          <div className="section-badge question-badge">
-            <span className="badge-icon" aria-hidden="true">📋</span>
-            <span className="badge-title">Identified Syllabus / Examination Question</span>
-          </div>
+        <div className="matched-question-card" aria-label="Identified Exam Question">
+          <div className="matched-question-label">Identified Syllabus Question</div>
           {question.meta && (
             <div className="question-meta-bar">
               <span className="meta-tag">{question.meta}</span>
             </div>
           )}
-          <blockquote className="matched-question-text">
-            &ldquo;{question.text}&rdquo;
-          </blockquote>
-        </section>
+          <blockquote className="matched-question-text">&ldquo;{question.text}&rdquo;</blockquote>
+        </div>
       )}
 
-      {/* 2. Distinct Grounded Academic Answer & Core Concepts */}
-      <section className="grounded-solution-card" aria-label="Grounded Academic Answer">
-        <div className="section-badge solution-badge">
-          <span className="badge-icon" aria-hidden="true">💡</span>
-          <span className="badge-title">Grounded Academic Answer &amp; Core Concepts</span>
-        </div>
-
-        <div className="solution-body">
-          {paragraphs.map((para, pIdx) => renderParagraphBlock(para, pIdx))}
-        </div>
-      </section>
+      <div className="answer-body">{paragraphs.map((para, pIdx) => renderParagraphBlock(para, pIdx))}</div>
     </div>
   );
 }
 
 /**
- * Student query interface: submits academic questions to POST /ask.
- * Renders server answers verbatim and renders exact refusal without ungrounded additions.
+ * Editorial student query interface wired to POST /ask with two-column results & sticky Sources rail.
  */
 export function StudentQueryView({ token, subjects, onAuthExpired }) {
   const [query, setQuery] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedUnit, setSelectedUnit] = useState('');
+  const [submittedMeta, setSubmittedMeta] = useState({ subject: '', unit: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [activeSourceIndex, setActiveSourceIndex] = useState(null);
   const copyTimerRef = useRef(null);
   const requestAbortRef = useRef(null);
 
@@ -300,8 +398,7 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
     };
   }, []);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const submitQuery = async () => {
     if (!query.trim()) return;
 
     requestAbortRef.current?.abort();
@@ -312,6 +409,7 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
     setError(null);
     setResult(null);
     setCopied(false);
+    setActiveSourceIndex(null);
 
     const payload = {
       query: query.trim(),
@@ -328,6 +426,11 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
       }
       payload.unit = parsedUnit;
     }
+
+    setSubmittedMeta({
+      subject: selectedSubject || 'All subjects',
+      unit: payload.unit ? String(payload.unit) : '',
+    });
 
     try {
       const data = await askQuestion(payload, token, { signal: controller.signal });
@@ -346,6 +449,18 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
     }
   };
 
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    submitQuery();
+  };
+
+  const handleKeyDown = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && query.trim() && !loading) {
+      e.preventDefault();
+      submitQuery();
+    }
+  };
+
   const handleCopyAnswer = async () => {
     if (!result?.answer || !navigator.clipboard?.writeText) return;
     try {
@@ -358,45 +473,56 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
     }
   };
 
-  const isRefusal = result && (result.refused || result.answer === 'Not found in the provided sources');
-  const isOfflineExcerpt = Boolean(
-    result && !isRefusal && result.answer?.startsWith(OFFLINE_EXCERPT_PREFIX)
+  const jumpToSource = (idx) => {
+    setActiveSourceIndex(idx);
+    if (typeof document !== 'undefined') {
+      document.getElementById(`src-${idx + 1}`)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    }
+  };
+
+  const isRefusal =
+    result && (result.refused || result.answer === 'Not found in the provided sources');
+  const isDirectExcerpt = Boolean(
+    result && !isRefusal && result.answer?.startsWith(DIRECT_EXCERPT_PREFIX)
+  );
+  const filteredSuggestions = SUGGESTED_QUESTIONS.filter(
+    (sq) => !selectedSubject || sq.subject === selectedSubject
   );
 
   return (
-    <section className="card query-card" aria-labelledby="query-heading">
-      <div className="card-header-bar">
-        <div>
-          <p className="eyebrow">COURSE QUESTIONS</p>
-          <h2 id="query-heading">Ask an Academic Question</h2>
-          <p className="intro-text">
-            Queries are matched against verified university course syllabi, notes, and past examination papers.
-          </p>
-        </div>
-        <div className="verification-badge" title="Responses include source citations">
-          <span className="shield-icon">🛡️</span>
-          <span>Source Citations</span>
-        </div>
+    <section aria-labelledby="query-heading">
+      <div className="page-head">
+        <h1 id="query-heading">Ask a course question</h1>
+        <p>
+          Search approved syllabi, lecture notes, and past examination papers with page-level
+          citations.
+        </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="form query-form">
-        {/* Quick-Select Subject Pills */}
-        <div className="subject-pills-container">
-          <span className="pills-label">Approved Subjects:</span>
-          <div className="subject-pills" role="group" aria-label="Quick Select Subject">
+      <form onSubmit={handleSubmit} className="panel composer" noValidate>
+        <div className="subject-row">
+          <span className="label" id="subjLabel">
+            Subject
+          </span>
+          <div className="chips" role="group" aria-labelledby="subjLabel">
             <button
               type="button"
-              className={`pill ${selectedSubject === '' ? 'pill-active' : ''}`}
+              className="chip"
+              aria-pressed={selectedSubject === ''}
               onClick={() => setSelectedSubject('')}
               disabled={loading}
             >
-              All Subjects
+              All subjects
             </button>
             {subjects.map((sub) => (
               <button
                 key={sub}
                 type="button"
-                className={`pill ${selectedSubject === sub ? 'pill-active' : ''}`}
+                className="chip"
+                aria-pressed={selectedSubject === sub}
                 onClick={() => setSelectedSubject(selectedSubject === sub ? '' : sub)}
                 disabled={loading}
               >
@@ -406,29 +532,36 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
           </div>
         </div>
 
-        <div className="filter-row">
-          <div className="form-group flex-1">
-            <label htmlFor="subject-select">Subject Filter (Optional)</label>
-            <select
-              id="subject-select"
-              value={selectedSubject}
-              onChange={(e) => setSelectedSubject(e.target.value)}
+        <div className="q-row">
+          <div className="field">
+            <div className="q-field-head">
+              <label htmlFor="query-textarea">Your question</label>
+              <span className="counter" aria-live="polite">
+                {query.length} / {MAX_QUERY_LEN}
+              </span>
+            </div>
+            <textarea
+              id="query-textarea"
+              className="textarea"
+              maxLength={MAX_QUERY_LEN}
+              required
+              placeholder="For example: What is the Agile Manifesto and its core values?"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleKeyDown}
               disabled={loading}
-            >
-              <option value="">All Approved Subjects</option>
-              {subjects.map((sub) => (
-                <option key={sub} value={sub}>
-                  {sub}
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
-          <div className="form-group w-unit">
-            <label htmlFor="unit-input">Unit (Optional)</label>
+          <div className="field unit-field">
+            <label htmlFor="unit-input">
+              Unit <span className="hint">(optional)</span>
+            </label>
             <input
               id="unit-input"
+              className="input"
               type="number"
+              inputMode="numeric"
               min="1"
               max="99"
               placeholder="e.g. 1"
@@ -439,31 +572,14 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
           </div>
         </div>
 
-        <div className="form-group">
-          <div className="label-with-hint">
-            <label htmlFor="query-textarea">Academic Question</label>
-            <span className="char-hint">Type your syllabus or exam query</span>
-          </div>
-          <textarea
-            id="query-textarea"
-            rows="3"
-            required
-            placeholder="e.g. What is Agile Manifesto and its core values? / Explain Break-Even Point formula"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            disabled={loading}
-          />
-        </div>
-
-        {/* Suggested Questions */}
-        <div className="suggested-questions-box">
-          <span className="suggested-label">💡 Suggested Questions:</span>
-          <div className="suggested-chips">
-            {SUGGESTED_QUESTIONS.filter((sq) => !selectedSubject || sq.subject === selectedSubject).map((sq, i) => (
+        <div className="suggest">
+          <span className="label">Suggested questions</span>
+          <div className="suggest-list">
+            {filteredSuggestions.map((sq, i) => (
               <button
                 key={i}
                 type="button"
-                className="chip-button"
+                className="suggest-item"
                 onClick={() => {
                   setQuery(sq.q);
                   setSelectedSubject(sq.subject);
@@ -476,84 +592,152 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
           </div>
         </div>
 
-        <button type="submit" className="button button-primary" disabled={loading || !query.trim()}>
-          {loading ? (
-            <span className="spinner-text">
-              <span className="spinner-dot" /> Searching Course Sources...
-            </span>
-          ) : (
-            '🔍 Ask Question'
-          )}
-        </button>
+        <div className="composer-actions">
+          <span className="kbd-hint">
+            <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to ask
+          </span>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={loading || !query.trim()}
+          >
+            {loading ? (
+              <>
+                <span className="spinner" aria-hidden="true" />
+                Searching sources
+              </>
+            ) : (
+              'Ask question'
+            )}
+          </button>
+        </div>
       </form>
 
-      {error && (
-        <div className="alert alert-error" role="alert" aria-live="assertive">
-          <strong>Query Error:</strong> {error}
-        </div>
-      )}
-
-      {loading && (
-        <div className="loading-state" aria-busy="true" aria-live="polite">
-          <div className="loading-shimmer" />
-          <p>
-            <strong>Retrieving syllabus & exam sources...</strong>
-            <br />
-            Matching keywords and semantic vectors across approved GLA University papers.
-          </p>
-        </div>
-      )}
-
-      {result && !loading && (
-        <article className="result-card" aria-labelledby="answer-heading">
-          <div className="result-header">
-            <div className="result-title-group">
-              <h3 id="answer-heading">Grounded Academic Answer</h3>
-              {!isRefusal && (
-                <div className="grounding-pills">
-                  <span className="badge badge-success">
-                    {isOfflineExcerpt ? '📄 Source Excerpt (Offline Mode)' : '✓ Grounded in Sources'}
-                  </span>
-                  {result.citations && result.citations.length > 0 && (
-                    <span className="badge badge-neutral">
-                      📚 {result.citations.length} Verified {result.citations.length === 1 ? 'Source' : 'Sources'}
-                    </span>
-                  )}
-                </div>
-              )}
+      <section id="resultArea" aria-live="polite" aria-busy={loading}>
+        {error && (
+          <div className="results results-single">
+            <div className="alert alert-error" role="alert">
+              <strong>Query Error:</strong> {error}
             </div>
-
-            {!isRefusal && (
-              <button
-                type="button"
-                onClick={handleCopyAnswer}
-                className="button button-secondary button-small copy-btn"
-                title="Copy answer to clipboard"
-              >
-                {copied ? '✓ Copied' : '📋 Copy Answer'}
-              </button>
-            )}
           </div>
+        )}
 
-          {isRefusal ? (
-            <div className="alert alert-refusal" role="alert">
-              <strong>Refusal Notice:</strong>
-              <p className="refusal-text">Not found in the provided sources</p>
-              <p className="refusal-subtext">
-                The assistant strictly refuses ungrounded questions to prevent hallucinating exam answers.
-              </p>
+        {loading && (
+          <div className="results">
+            <div className="panel answer">
+              <div className="skeleton">
+                <div className="sk" style={{ width: '40%', height: '22px' }} />
+                <div className="sk" style={{ width: '95%' }} />
+                <div className="sk" style={{ width: '88%' }} />
+                <div className="sk" style={{ width: '92%' }} />
+                <div className="sk" style={{ width: '60%' }} />
+              </div>
             </div>
-          ) : (
-            <div className="answer-wrapper">
-              <FormattedAnswer text={result.answer} />
+            <div className="sources">
+              <div className="source">
+                <div className="skeleton">
+                  <div className="sk" style={{ width: '70%' }} />
+                  <div className="sk" style={{ width: '90%' }} />
+                </div>
+              </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {result.citations && result.citations.length > 0 && !isRefusal && (
-            <CitationList citations={result.citations} />
-          )}
-        </article>
-      )}
+        {!loading && !error && !result && (
+          <div className="empty">
+            <h2>No questions yet</h2>
+            <p>Your answer and its sources will appear here.</p>
+          </div>
+        )}
+
+        {result && !loading && (
+          <>
+            {isRefusal ? (
+              <div className="results results-single">
+                <article className="panel refusal-card" role="alert">
+                  <div className="answer-meta">
+                    <span className="tag plain">{submittedMeta.subject}</span>
+                    {submittedMeta.unit && <span className="tag plain">Unit {submittedMeta.unit}</span>}
+                    <span className="tag tag-refusal">Refused</span>
+                  </div>
+                  <h2 className="answer-q">Not found in the provided sources</h2>
+                  <p className="refusal-subtext">
+                    No indexed passage met the evidence threshold for this question.
+                  </p>
+                </article>
+              </div>
+            ) : (
+              <div className="results">
+                <article className="panel answer" aria-labelledby="answer-heading">
+                  <div className="answer-top-row">
+                    <div className="answer-meta">
+                      <span className="tag">{submittedMeta.subject}</span>
+                      {submittedMeta.unit && (
+                        <span className="tag plain">Unit {submittedMeta.unit}</span>
+                      )}
+                      <span className={`tag ${isDirectExcerpt ? 'plain' : ''}`}>
+                        {isDirectExcerpt ? 'Direct source excerpt' : 'Source-grounded answer'}
+                      </span>
+                      {result.citations && result.citations.length > 0 && (
+                        <span className="tag plain">
+                          {result.citations.length}{' '}
+                          {result.citations.length === 1 ? 'source' : 'sources'}
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleCopyAnswer}
+                      className="btn btn-ghost copy-answer-btn"
+                      title="Copy answer to clipboard"
+                    >
+                      {copied ? '✓ Copied' : 'Copy answer'}
+                    </button>
+                  </div>
+
+                  <h2 id="answer-heading" className="answer-q">
+                    {result.query || query}
+                  </h2>
+
+                  <FormattedAnswer text={result.answer} />
+
+                  {result.citations && result.citations.length > 0 && (
+                    <div className="answer-foot">
+                      <span className="answer-foot-label">Cited sources</span>
+                      <div className="cite-pills">
+                        {result.citations.map((cit, idx) => (
+                          <button
+                            key={cit.chunk_id || idx}
+                            type="button"
+                            className={`cite-pill ${activeSourceIndex === idx ? 'active' : ''}`}
+                            onMouseEnter={() => setActiveSourceIndex(idx)}
+                            onMouseLeave={() => setActiveSourceIndex(null)}
+                            onFocus={() => setActiveSourceIndex(idx)}
+                            onBlur={() => setActiveSourceIndex(null)}
+                            onClick={() => jumpToSource(idx)}
+                            aria-label={`Jump to source ${idx + 1}: ${cit.source_file}`}
+                          >
+                            <span className="cite-pill-num">{idx + 1}</span>
+                            <span>{cit.source_file}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </article>
+
+                <CitationList
+                  citations={result.citations}
+                  activeSourceIndex={activeSourceIndex}
+                  onHoverSource={setActiveSourceIndex}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </section>
     </section>
   );
 }

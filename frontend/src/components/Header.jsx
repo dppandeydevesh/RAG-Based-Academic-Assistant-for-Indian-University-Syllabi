@@ -1,29 +1,46 @@
 import React from 'react';
 
 /**
- * Application header with branding, user session indicator, role badge, tab switcher, and logout.
+ * Editorial top navigation bar with branding, user session chip, faculty tab switcher, and logout.
  */
 export function Header({ session, onLogout, activeTab, onTabChange }) {
+  const initial = session?.username ? session.username.trim().charAt(0).toUpperCase() : 'U';
+
   return (
-    <header className="app-header">
-      <div className="branding">
-        <p className="eyebrow">GLA UNIVERSITY · GROUP G62 · B.TECH CSE</p>
-        <h1>Academic Assistant</h1>
-        <p className="intro">Syllabus-grounded answers with exact provenance citations.</p>
-      </div>
+    <header className="topbar">
+      <div className="topbar-inner">
+        <a
+          className="brand"
+          href="#top"
+          aria-label="Academic Assistant home"
+          onClick={(e) => {
+            if (onTabChange) {
+              e.preventDefault();
+              onTabChange('query');
+            }
+          }}
+        >
+          <span className="brand-mark" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#fff"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v15H5.5A1.5 1.5 0 0 0 4 20.5v-15Z" />
+              <path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v15h5.5a1.5 1.5 0 0 1 1.5 1.5v-15Z" />
+            </svg>
+          </span>
+          <span className="brand-text">
+            <span className="brand-name">Academic Assistant</span>
+            <span className="brand-sub">GLA University</span>
+          </span>
+        </a>
 
-      {session ? (
-        <div className="session-bar">
-          <div className="user-info">
-            <span className="user-greeting">
-              Signed in as <strong>{session.username}</strong>
-            </span>
-            <span className={`role-badge ${session.role === 'admin' ? 'role-admin' : 'role-student'}`}>
-              {session.role === 'admin' ? 'Faculty / Admin' : 'Student'}
-            </span>
-          </div>
-
-          <div className="session-actions">
+        {session && (
+          <div className="user">
             {session.role === 'admin' && (
               <nav className="tab-nav" aria-label="Faculty Navigation">
                 <button
@@ -32,7 +49,7 @@ export function Header({ session, onLogout, activeTab, onTabChange }) {
                   className={`tab-button ${activeTab === 'query' ? 'active' : ''}`}
                   onClick={() => onTabChange('query')}
                 >
-                  🔍 Ask Questions
+                  Ask Questions
                 </button>
                 <button
                   type="button"
@@ -40,22 +57,27 @@ export function Header({ session, onLogout, activeTab, onTabChange }) {
                   className={`tab-button ${activeTab === 'upload' ? 'active' : ''}`}
                   onClick={() => onTabChange('upload')}
                 >
-                  📤 Upload Documents
+                  Upload Documents
                 </button>
               </nav>
             )}
 
-            <button type="button" onClick={onLogout} className="button button-secondary button-small">
+            <div className="user-chip">
+              <span className="avatar" aria-hidden="true">
+                {initial}
+              </span>
+              <span className="user-name">{session.username}</span>
+              <span className={`role ${session.role === 'admin' ? 'faculty' : ''}`}>
+                {session.role === 'admin' ? 'Faculty' : 'Student'}
+              </span>
+            </div>
+
+            <button type="button" onClick={onLogout} className="btn btn-ghost">
               Log Out
             </button>
           </div>
-        </div>
-      ) : (
-        <div className="status-banner">
-          <span className="badge">AUTHENTICATED ACCESS ONLY</span>
-          <span className="status-text">Sign in to search course materials or manage syllabus documents.</span>
-        </div>
-      )}
+        )}
+      </div>
     </header>
   );
 }

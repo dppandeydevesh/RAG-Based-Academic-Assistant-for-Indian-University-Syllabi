@@ -1,11 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 /**
- * Renders verified citations from stored chunk metadata.
- * Explicitly distinguishes physical PDF pages from DOCX logical section breaks.
- * Never synthesizes external links or fake page numbers.
+ * Formats extracted source snippets cleanly without flattening structured exam questions.
  */
-export function CitationList({ citations }) {
+function formatSnippetParagraphs(snippet) {
+  if (!snippet) return [];
+  const cleaned = snippet.trim().replace(/^["“]+|["”]+$/g, '');
+  const blocks = cleaned.split(/\n{2,}/).filter((b) => b.trim());
+  return blocks.map((block) =>
+    block
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .reduce((lines, line) => {
+        const isBoundary =
+          /^(?:UNIT|MODULE|Topic|Question\s+\d+|Q\d+|[-*•]|\d+\.)/i.test(line) ||
+          lines.length === 0;
+        if (isBoundary) {
+          lines.push(line);
+        } else {
+          lines[lines.length - 1] = `${lines[lines.length - 1]} ${line}`;
+        }
+        return lines;
+      }, [])
+  );
+}
+
+/**
+ * Renders verified citations in an editorial side rail with gold index badges.
+ * Explicitly distinguishes physical PDF pages from DOCX logical section breaks.
+ * Never synthesizes external links or unverified score labels.
+ */
+export function CitationList({ citations, activeSourceIndex = null, onHoverSource }) {
   const [copiedId, setCopiedId] = useState(null);
   const timerRef = useRef(null);
 
@@ -34,66 +60,76 @@ export function CitationList({ citations }) {
   const uniqueFiles = new Set(citations.map((c) => c.source_file)).size;
 
   return (
-    <div className="citations-container">
-      <details open className="citations-details">
-        <summary className="citations-summary">
-          <span className="summary-left">
-            <span className="summary-icon" aria-hidden="true">📑</span>
-            <strong>Source Citations ({citations.length})</strong>
-          </span>
-          <span className="summary-meta">
-            {uniqueFiles} {uniqueFiles === 1 ? 'document' : 'documents'} cited
-          </span>
-        </summary>
-        <ul className="citations-list">
-          {citations.map((c, idx) => {
-            const pageBadge =
-              c.page_kind === 'pdf_page'
-                ? `Page ${c.page} (physical PDF)`
-                : c.page_kind === 'docx_logical'
-                ? `Logical page ${c.page} (DOCX logical page — not verified physical page)`
-                : `Page ${c.page} (${c.page_kind})`;
+    <aside className="sources" aria-label="Sources">
+      <div className="sources-head-row">
+        <h2>Sources ({citations.length})</h2>
+        <span className="sources-sub">
+          {uniqueFiles} {uniqueFiles === 1 ? 'document' : 'documents'}
+        </span>
+      </div>
 
-            const unitLabel = c.unit !== null && c.unit !== undefined ? `Unit ${c.unit}` : 'Unit not assigned';
-            const chunkKey = c.chunk_id || `cit-${idx}`;
+      <ul className="sources-list">
+        {citations.map((c, idx) => {
+          const isDocx = c.page_kind === 'docx_logical';
+          const pageBadge =
+            c.page_kind === 'pdf_page'
+              ? `Page ${c.page} (physical PDF)`
+              : isDocx
+              ? `Logical page ${c.page} (DOCX logical page — not verified physical page)`
+              : `Page ${c.page} (${c.page_kind})`;
 
-            return (
-              <li key={chunkKey} className="citation-card">
-                <div className="citation-header">
-                  <div className="citation-file-info">
-                    <span className="citation-icon" aria-hidden="true">
-                      {c.source_file.endsWith('.pdf') ? '📕' : '📘'}
-                    </span>
-                    <span className="citation-file">{c.source_file}</span>
-                  </div>
-                  <div className="citation-tags">
-                    <span className="tag unit-tag">{unitLabel}</span>
-                    <span
-                      className={`tag page-tag ${c.page_kind === 'docx_logical' ? 'docx-warn' : 'page-pdf-verified'}`}
-                    >
-                      {pageBadge}
-                    </span>
-                  </div>
-                </div>
+          const unitLabel =
+            c.unit !== null && c.unit !== undefined ? `Unit ${c.unit}` : 'Unit not assigned';
+          const chunkKey = c.chunk_id || `cit-${idx}`;
+          const isActive = activeSourceIndex === idx;
+          const paragraphs = formatSnippetParagraphs(c.snippet);
 
-                <div className="citation-body">
-                  <blockquote className="citation-snippet">“{c.snippet}”</blockquote>
-                  <div className="citation-actions">
-                    <button
-                      type="button"
-                      className="snippet-copy-btn"
-                      onClick={() => handleCopySnippet(chunkKey, c.snippet)}
-                      title="Copy citation text"
-                    >
-                      {copiedId === chunkKey ? '✓ Copied' : '📋 Copy Snippet'}
-                    </button>
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </details>
-    </div>
+          return (
+            <li
+              key={chunkKey}
+              id={`src-${idx + 1}`}
+              className={`source ${isActive ? 'active' : ''}`}
+              onMouseEnter={() => onHoverSource?.(idx)}
+              onMouseLeave={() => onHoverSource?.(null)}
+            >
+              <div className="source-head">
+                <span className="source-n">{idx + 1}</span>
+                <span className="source-title">{c.source_file}</span>
+              </div>
+
+              <div className="source-where">
+                <span>{unitLabel}</span>
+                <span aria-hidden="true"> · </span>
+                <span className={isDocx ? 'source-page-warn' : ''}>{pageBadge}</span>
+              </div>
+
+              <blockquote className="source-quote">
+                {paragraphs.map((lines, pIdx) => (
+                  <p key={pIdx} className="source-quote-para">
+                    {lines.map((line, lIdx) => (
+                      <React.Fragment key={lIdx}>
+                        {lIdx > 0 && <br />}
+                        {line}
+                      </React.Fragment>
+                    ))}
+                  </p>
+                ))}
+              </blockquote>
+
+              <div className="source-actions">
+                <button
+                  type="button"
+                  className="snippet-copy-btn"
+                  onClick={() => handleCopySnippet(chunkKey, c.snippet)}
+                  title="Copy citation text"
+                >
+                  {copiedId === chunkKey ? '✓ Copied' : 'Copy snippet'}
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </aside>
   );
 }

@@ -6,8 +6,8 @@ import { LoginView } from './components/LoginView.jsx';
 import { StudentQueryView } from './components/StudentQueryView.jsx';
 import { AdminUploadView } from './components/AdminUploadView.jsx';
 
-export function App() {
-  const [session, setSession] = useState(() => getSession());
+export function App({ initialSession } = {}) {
+  const [session, setSession] = useState(() => initialSession ?? getSession());
   const [activeTab, setActiveTab] = useState('query'); // 'query' | 'upload'
   const [subjects, setSubjects] = useState([]);
   const [subjectsLoading, setSubjectsLoading] = useState(false);
@@ -52,12 +52,7 @@ export function App() {
       };
       saveSession(newSession);
       setSession(newSession);
-      // Default admin to upload tab or query tab
-      if (newSession.role === 'admin') {
-        setActiveTab('upload');
-      } else {
-        setActiveTab('query');
-      }
+      setActiveTab(newSession.role === 'admin' ? 'upload' : 'query');
     } catch (err) {
       if (err instanceof ApiError) {
         setLoginError(err.detail || err.message || 'Invalid username or password.');
@@ -86,8 +81,21 @@ export function App() {
     setAuthNotice(message || 'Your session has expired. Please sign in again.');
   };
 
+  if (!session) {
+    return (
+      <div className="app-shell">
+        <LoginView
+          onLogin={handleLogin}
+          loading={loginLoading}
+          error={loginError}
+          authNotice={authNotice}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="app-container">
+    <div id="top" className="app-shell">
       <Header
         session={session}
         onLogout={handleLogout}
@@ -95,56 +103,58 @@ export function App() {
         onTabChange={setActiveTab}
       />
 
-      <main>
-        {authNotice && (
-          <div className="alert alert-warning" role="alert">
-            {authNotice}
-          </div>
-        )}
+      <main className="app">
+        <div className="container">
+          {authNotice && (
+            <div className="alert alert-warning top-alert" role="alert">
+              {authNotice}
+            </div>
+          )}
 
-        {subjectsLoading && <p role="status">Loading course subjects...</p>}
+          {subjectsLoading && (
+            <p className="subjects-status" role="status">
+              Loading course subjects...
+            </p>
+          )}
 
-        {subjectsError && (
-          <div className="alert alert-error subjects-alert" role="alert">
-            <span>{subjectsError}</span>
-            <button
-              type="button"
-              className="button button-small button-secondary"
-              onClick={() => loadSubjects()}
-              disabled={subjectsLoading}
-            >
-              {subjectsLoading ? 'Retrying...' : 'Retry'}
-            </button>
-          </div>
-        )}
+          {subjectsError && (
+            <div className="alert alert-error subjects-alert" role="alert">
+              <span>{subjectsError}</span>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => loadSubjects()}
+                disabled={subjectsLoading}
+              >
+                {subjectsLoading ? 'Retrying...' : 'Retry'}
+              </button>
+            </div>
+          )}
 
-        {!session ? (
-          <LoginView onLogin={handleLogin} loading={loginLoading} error={loginError} />
-        ) : (
-          <>
-            {session.role === 'admin' && activeTab === 'upload' ? (
-              <AdminUploadView
-                token={session.token}
-                subjects={subjects}
-                onAuthExpired={handleAuthExpired}
-              />
-            ) : (
-              <StudentQueryView
-                token={session.token}
-                subjects={subjects}
-                onAuthExpired={handleAuthExpired}
-              />
-            )}
-          </>
-        )}
+          {session.role === 'admin' && activeTab === 'upload' ? (
+            <AdminUploadView
+              token={session.token}
+              subjects={subjects}
+              onAuthExpired={handleAuthExpired}
+            />
+          ) : (
+            <StudentQueryView
+              token={session.token}
+              subjects={subjects}
+              onAuthExpired={handleAuthExpired}
+            />
+          )}
+        </div>
       </main>
 
-      <footer className="app-footer">
-        <p>
-          GLA University B.Tech Major Project · Target Submission: 30 November 2026.
-          <br />
-          Answers use the supplied course sources. Check the cited passages before relying on an answer.
-        </p>
+      <footer className="footer">
+        <div className="footer-inner">
+          <span>Academic Assistant · GLA University</span>
+          <span>
+            Answers use only supplied course sources. Verify cited passages before relying on an
+            answer.
+          </span>
+        </div>
       </footer>
     </div>
   );

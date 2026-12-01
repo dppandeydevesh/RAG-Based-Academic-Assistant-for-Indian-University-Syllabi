@@ -23,44 +23,61 @@ const { App } = await vite.ssrLoadModule('/src/App.jsx');
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 
 test('citations render the provenance contract without requiring retrieval scores', () => {
-  const html = render(CitationList, { citations: [{
-    source_file: '<notes>.docx', unit: null, page: 2,
-    page_kind: 'docx_logical', snippet: '<script>untrusted source</script>',
-  }] });
+  const html = render(CitationList, {
+    citations: [
+      {
+        source_file: '<notes>.docx',
+        unit: null,
+        page: 2,
+        page_kind: 'docx_logical',
+        snippet: '<script>untrusted source</script>',
+      },
+    ],
+  });
   assert.match(html, /Logical page 2/);
   assert.match(html, /not verified physical page/);
   assert.match(html, /Unit not assigned/);
   assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /id="src-1"/);
   assert.doesNotMatch(html, /<script>|RRF Score|Dense Score|BM25 Score|Section Break/);
 });
 
 test('admin upload selects an available subject for the upload form', () => {
   const html = render(AdminUploadView, {
-    token: 'test', subjects: ['Database Management Systems'], onAuthExpired() {},
+    token: 'test',
+    subjects: ['Database Management Systems'],
+    onAuthExpired() {},
   });
   assert.match(html, /value="Database Management Systems" selected=""/);
   assert.match(html, /<button[^>]*disabled=""/); // A file is still required.
+  assert.doesNotMatch(html, /G62|Admin Only/);
 });
 
 test('admin upload clearly reports subjects unavailable', () => {
-  const html = render(AdminUploadView, { token: 'test', subjects: [], onAuthExpired() {} });
+  const html = render(AdminUploadView, {
+    token: 'test',
+    subjects: [],
+    onAuthExpired() {},
+  });
   assert.match(html, /No subjects available/);
   assert.match(html, /<select[^>]*disabled=""/);
 });
 
 test('student navigation omits faculty upload controls', () => {
   const html = render(Header, { session: { username: 'student', role: 'student' } });
-  assert.doesNotMatch(html, /Upload Documents/);
+  assert.doesNotMatch(html, /Upload Documents|G62/);
   assert.match(html, /Log Out/);
 });
 
-test('FormattedAnswer preserves hyphenated technical words without phantom colons', () => {
+test('FormattedAnswer preserves hyphenated technical words, strips excerpt banner prefix, and structures Question cards', () => {
   const html = render(FormattedAnswer, {
-    text: '1. McCulloch-Pitts neuron model\n2. **Sigmoid Activation:** smooth curve\n- Feedback-driven loop',
+    text: 'Offline source excerpt (no generated answer):\n\nUNIT I: Neural Systems\nQuestion 2 (4 Marks, CO3):\n1. McCulloch-Pitts neuron model\n- Feedback-driven loop',
   });
   assert.match(html, /McCulloch-Pitts neuron model/);
   assert.doesNotMatch(html, /McCulloch:\s/);
-  assert.match(html, /Sigmoid Activation:/);
+  assert.doesNotMatch(html, /Offline source excerpt|EXAM TOPIC/);
+  assert.match(html, /Question 2/);
+  assert.match(html, /4 Marks · CO3/);
   assert.match(html, /Feedback-driven loop/);
 });
 
@@ -74,7 +91,7 @@ test('parseAcademicAnswer retains nested headings inside grounded answer body', 
   assert.match(parsed.answer, /Uses round keys/);
 });
 
-test('StudentQueryView renders all approved subject pills including Cryptography suggestions', () => {
+test('StudentQueryView renders all approved subject chips including Cryptography suggestions', () => {
   const html = render(StudentQueryView, {
     token: 'tok',
     subjects: ['Soft Computing', 'Agile Software Development', 'Industrial Management', 'Cryptography'],
@@ -82,19 +99,26 @@ test('StudentQueryView renders all approved subject pills including Cryptography
   });
   assert.match(html, /Cryptography/);
   assert.match(html, /Diffie-Hellman/);
+  assert.match(html, /No questions yet/);
+  assert.doesNotMatch(html, /G62/);
 });
 
-test('LoginView renders accessible sign-in form and error banner', () => {
+test('LoginView renders editorial sign-in form cleanly without internal group or demo strings', () => {
   const html = render(LoginView, {
     onLogin() {},
     loading: false,
     error: 'Invalid username or password.',
   });
-  assert.match(html, /Sign In to Academic Assistant/);
+  assert.match(html, /Answers you can trace to the syllabus\./);
   assert.match(html, /Invalid username or password\./);
+  assert.match(html, /aria-controls="password"/);
+  assert.doesNotMatch(html, /G62|student1 or faculty1|Major Project/);
 });
 
-test('App renders semantic landmark order with header and footer outside main', () => {
-  const html = render(App, {});
-  assert.match(html, /<header[^>]*>[\s\S]*<\/header>\s*<main>[\s\S]*<\/main>\s*<footer[^>]*>/);
+test('App renders clean footer and semantic landmarks when authenticated', () => {
+  const html = render(App, {
+    initialSession: { token: 'tok', role: 'student', username: 'student1' },
+  });
+  assert.match(html, /<header[^>]*>[\s\S]*<\/header>\s*<main[^>]*>[\s\S]*<\/main>\s*<footer[^>]*>/);
+  assert.doesNotMatch(html, /Group G62|Target Submission|Major Project/);
 });
