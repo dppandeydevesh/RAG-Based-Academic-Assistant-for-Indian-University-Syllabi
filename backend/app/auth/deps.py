@@ -72,12 +72,19 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
-    # Verify user exists in the SQLite store and role matches
+    # Verify user exists in the SQLite store, is active, and token claims match
     user = store.get_user(payload.sub)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account no longer exists.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if user.disabled:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User account is disabled.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -88,9 +95,17 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    if user.token_version != payload.ver:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication token has been revoked.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     return AuthenticatedUser(
         username=user.username,
         role=user.role,
+        token_version=user.token_version,
     )
 
 

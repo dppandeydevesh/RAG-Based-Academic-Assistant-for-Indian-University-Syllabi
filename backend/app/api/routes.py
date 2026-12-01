@@ -3,11 +3,14 @@
 import os
 import shutil
 import tempfile
+import threading
+from contextlib import ExitStack
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
@@ -15,6 +18,8 @@ from app.api.deps import (
     get_generation_service,
     get_index_pipeline,
     get_settings,
+    refresh_runtime_bm25,
+    resolve_override_pipeline,
 )
 from app.api.models import AskRequest, IngestResponse, SubjectsResponse
 from app.auth.deps import (
@@ -22,7 +27,7 @@ from app.auth.deps import (
     require_admin,
     require_student_or_admin,
 )
-from app.auth.hasher import verify_password
+from app.auth.hasher import verify_dummy_password, verify_password
 from app.auth.jwt import create_access_token
 from app.auth.models import (
     AuthenticatedUser,
@@ -30,7 +35,7 @@ from app.auth.models import (
     TokenResponse,
 )
 from app.auth.store import UserStore
-from app.config import Settings
+from app.config import Settings, normalize_subject
 from app.generation.errors import (
     GenerationProviderError,
     GenerationTimeoutError,
@@ -46,6 +51,7 @@ from app.retrieval.base import VectorFilter
 from app.retrieval.errors import (
     EmbeddingProviderError,
     EmbeddingTimeoutError,
+    IndexIncompatibilityError,
     RetrievalError,
 )
 from app.retrieval.errors import (
@@ -54,9 +60,26 @@ from app.retrieval.errors import (
 from app.retrieval.errors import (
     RateLimitError as RetrievalRateLimitError,
 )
-from app.retrieval.indexer import IndexPipeline
 
 router = APIRouter()
+
+# Bound concurrent Argon2id verifications (64 MiB each) to prevent CPU/RAM exhaustion.
+_LOGIN_SEMAPHORE = threading.Semaphore(4)
+_BIDI_AND_CONTROL_CHARS = frozenset(
+    {
+        "\u200e",
+        "\u200f",
+        "\u202a",
+        "\u202b",
+        "\u202c",
+        "\u202d",
+        "\u202e",
+        "\u2066",
+        "\u2067",
+        "\u2068",
+        "\u2069",
+    }
+)
 
 
 @router.post(
@@ -89,7 +112,14 @@ def login(
         )
 
     user = store.get_user(request.username)
-    if user is None or not verify_password(request.password, user.password_hash):
+    with _LOGIN_SEMAPHORE:
+        if user is None:
+            verify_dummy_password(request.password)
+            password_ok = False
+        else:
+            password_ok = verify_password(request.password, user.password_hash)
+
+    if user is None or not password_ok or user.disabled:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",
@@ -103,6 +133,7 @@ def login(
         secret_key=settings.jwt_secret,
         expires_delta=expires_delta,
         algorithm=settings.jwt_algorithm,
+        token_version=user.token_version,
     )
     return TokenResponse(
         access_token=token,
@@ -142,12 +173,8 @@ def ask_question(
     """
     normalized_subject: str | None = None
     if request.subject is not None:
-        req_sub = request.subject.strip()
-        matched = next(
-            (s for s in settings.subjects if s.casefold() == req_sub.casefold()),
-            None,
-        )
-        if matched is None:
+        normalized_subject = normalize_subject(request.subject, settings.subjects)
+        if normalized_subject is None:
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -155,10 +182,10 @@ def ask_question(
                     f"{', '.join(settings.subjects)}"
                 ),
             )
-        normalized_subject = matched
 
     filters = VectorFilter(
         subject=normalized_subject,
+        allowed_subjects=None if normalized_subject is not None else settings.subjects,
         doc_type=request.doc_type,
         unit=request.unit,
         year=request.year,
@@ -176,12 +203,12 @@ def ask_question(
             top_k=request.top_k,
             score_threshold=effective_threshold,
         )
-    except MissingApiKeyError as exc:
+    except (MissingApiKeyError, RetrievalMissingApiKeyError) as exc:
         raise HTTPException(
             status_code=503,
             detail="Gemini API key is not configured on the server.",
         ) from exc
-    except RateLimitError as exc:
+    except (RateLimitError, RetrievalRateLimitError) as exc:
         raise HTTPException(
             status_code=429,
             detail="Upstream generation rate limit exceeded. Please try again later.",
@@ -191,10 +218,20 @@ def ask_question(
             status_code=504,
             detail="Upstream generation service timed out.",
         ) from exc
-    except GenerationProviderError as exc:
+    except EmbeddingTimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail="Upstream embedding service timed out.",
+        ) from exc
+    except IndexIncompatibilityError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        ) from exc
+    except (GenerationProviderError, EmbeddingProviderError, RetrievalError) as exc:
         raise HTTPException(
             status_code=502,
-            detail="Upstream generation provider encountered an error.",
+            detail="Upstream provider encountered an error.",
         ) from exc
 
 
@@ -207,7 +244,6 @@ async def ingest_document_route(
     request: Request,
     admin_user: Annotated[AuthenticatedUser, Depends(require_admin)],
     settings: Annotated[Settings, Depends(get_settings)],
-    index_pipeline: Annotated[IndexPipeline, Depends(get_index_pipeline)],
 ) -> IngestResponse:
     """Authenticate before parsing bounded multipart input, then ingest the upload."""
     max_bytes = settings.max_file_mb * 1024 * 1024
@@ -252,19 +288,34 @@ async def ingest_document_route(
                 detail="Subject and doc_type form fields are required.",
             )
         try:
-            unit = int(unit_value) if unit_value not in (None, "") else None
-            year = int(year_value) if year_value not in (None, "") else None
+            if unit_value not in (None, "") and not isinstance(unit_value, str):
+                raise ValueError("unit must be a string")
+            if year_value not in (None, "") and not isinstance(year_value, str):
+                raise ValueError("year must be a string")
+            unit = (
+                int(unit_value.strip())
+                if isinstance(unit_value, str) and unit_value.strip()
+                else None
+            )
+            year = (
+                int(year_value.strip())
+                if isinstance(year_value, str) and year_value.strip()
+                else None
+            )
         except (TypeError, ValueError) as exc:
             raise HTTPException(
                 status_code=422,
                 detail="Unit and year form fields must be integers.",
             ) from exc
-        return _ingest_document(
+
+        pipeline_override = request.app.dependency_overrides.get(get_index_pipeline)
+        return await run_in_threadpool(
+            _ingest_document,
             file=file,
             subject=subject,
             doc_type=doc_type,
             settings=settings,
-            index_pipeline=index_pipeline,
+            pipeline_override=pipeline_override,
             unit=unit,
             year=year,
         )
@@ -278,7 +329,7 @@ def _ingest_document(
     subject: str,
     doc_type: str,
     settings: Settings,
-    index_pipeline: IndexPipeline,
+    pipeline_override: object = None,
     unit: int | None,
     year: int | None,
 ) -> IngestResponse:
@@ -288,11 +339,7 @@ def _ingest_document(
     Streaming bounded upload enforcement, per-request isolated temp directory,
     idempotent manifest replacement, and thorough resource cleanup.
     """
-    req_sub = subject.strip()
-    matched_subject = next(
-        (s for s in settings.subjects if s.casefold() == req_sub.casefold()),
-        None,
-    )
+    matched_subject = normalize_subject(subject, settings.subjects)
     if matched_subject is None:
         raise HTTPException(
             status_code=400,
@@ -341,7 +388,7 @@ def _ingest_document(
             status_code=400,
             detail="Filename must not contain backslashes.",
         )
-    if "\0" in raw_filename:
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch in _BIDI_AND_CONTROL_CHARS for ch in raw_filename):
         raise HTTPException(
             status_code=400,
             detail="Filename contains invalid characters.",
@@ -415,7 +462,14 @@ def _ingest_document(
             ) from exc
 
         try:
-            index_result = index_pipeline.index_document(ingestion_result)
+            with ExitStack() as stack:
+                if callable(pipeline_override):
+                    index_pipeline = resolve_override_pipeline(pipeline_override, settings, stack)
+                else:
+                    pipeline_gen = get_index_pipeline(settings)
+                    stack.callback(pipeline_gen.close)
+                    index_pipeline = next(pipeline_gen)
+                index_result = index_pipeline.index_document(ingestion_result)
         except RetrievalMissingApiKeyError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -431,11 +485,19 @@ def _ingest_document(
                 status_code=status.HTTP_504_GATEWAY_TIMEOUT,
                 detail="Upstream embedding service timed out.",
             ) from exc
+        except IndexIncompatibilityError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
         except (EmbeddingProviderError, RetrievalError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Upstream embedding provider encountered an error.",
             ) from exc
+
+        if index_result.status in {"indexed", "replaced"}:
+            refresh_runtime_bm25(settings)
 
         return IngestResponse(
             status=index_result.status,

@@ -1,5 +1,6 @@
 """Validated, environment-driven configuration for the ingestion milestone."""
 
+from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -9,6 +10,26 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
 
+SUBJECT_ALIASES: dict[str, str] = {
+    "industrial training": "Industrial Management",
+}
+
+
+def normalize_subject(subject: str, allowed_subjects: Sequence[str]) -> str | None:
+    """Resolve aliases/case and return the configured subject name, or None."""
+    cleaned = subject.strip()
+    if not cleaned:
+        return None
+    canonical = SUBJECT_ALIASES.get(cleaned.casefold(), cleaned)
+    return next(
+        (
+            configured
+            for configured in allowed_subjects
+            if configured.casefold() == canonical.casefold()
+        ),
+        None,
+    )
+
 
 class Settings(BaseSettings):
     """Load ingestion settings from the environment or repository-root .env."""
@@ -16,9 +37,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore", frozen=True)
 
     subjects: tuple[str, ...] = (
-        "Database Management Systems",
-        "Operating Systems",
-        "Computer Networks",
+        "Soft Computing",
+        "Agile Software Development",
+        "Industrial Management",
+        "Cryptography",
     )
     chunk_size: int = Field(default=450, ge=16, le=4096)
     chunk_overlap: int = Field(default=60, ge=0)
@@ -50,6 +72,7 @@ class Settings(BaseSettings):
     retrieval_rrf_k: int = Field(default=60, ge=1, le=1000)
     bm25_k1: float = Field(default=1.5, ge=0.1, le=10.0)
     bm25_b: float = Field(default=0.75, ge=0.0, le=1.0)
+    enable_reranker: bool = True
     # Uncalibrated provisional evidence threshold; score >= 0 is not enough evidence.
     # Only real reviewed evaluation can calibrate this; tests assert gating behavior.
     retrieval_score_threshold: float = Field(

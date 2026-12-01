@@ -39,7 +39,7 @@ def settings(tmp_path: Path) -> Settings:
 @pytest.fixture
 def tags() -> DocumentTags:
     """Return valid sample source metadata."""
-    return DocumentTags(subject="Database Management Systems", doc_type="notes", year=2026)
+    return DocumentTags(subject="Soft Computing", doc_type="notes", year=2026)
 
 
 @pytest.fixture

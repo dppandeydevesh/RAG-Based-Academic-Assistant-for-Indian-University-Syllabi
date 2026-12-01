@@ -121,7 +121,7 @@ def test_admin_ingest_pdf_success(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
                 data={
-                    "subject": "Database Management Systems",
+                    "subject": "Soft Computing",
                     "doc_type": "notes",
                     "unit": "1",
                     "year": "2026",
@@ -144,7 +144,7 @@ def test_admin_ingest_pdf_success(
         manifests = manifest_store.list_manifests()
         assert len(manifests) == 1
         assert manifests[0].source_file == "database_notes.pdf"
-        assert manifests[0].subject == "Database Management Systems"
+        assert manifests[0].subject == "Soft Computing"
         manifest_store.close()
     finally:
         app.dependency_overrides.clear()
@@ -165,7 +165,7 @@ def test_admin_ingest_docx_success(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
                 data={
-                    "subject": "Database Management Systems",
+                    "subject": "Soft Computing",
                     "doc_type": "notes",
                     "unit": "1",
                     "year": "2026",
@@ -211,7 +211,7 @@ def test_admin_ingest_repeat_returns_unchanged(
             res1 = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert res1.status_code == 200
@@ -222,7 +222,7 @@ def test_admin_ingest_repeat_returns_unchanged(
             res2 = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert res2.status_code == 200
@@ -252,7 +252,7 @@ def test_admin_ingest_replacement_modified_content(
             res1 = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("notes.pdf", f, "application/pdf")},
             )
         assert res1.status_code == 200
@@ -264,7 +264,7 @@ def test_admin_ingest_replacement_modified_content(
             res2 = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("notes.pdf", f, "application/pdf")},
             )
         assert res2.status_code == 200
@@ -295,7 +295,7 @@ def test_ingest_student_denial_returns_403(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {student_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 403
@@ -309,7 +309,7 @@ def test_ingest_missing_credentials_returns_401(sample_pdf: Path):
     with sample_pdf.open("rb") as f:
         response = client.post(
             "/ingest",
-            data={"subject": "Database Management Systems", "doc_type": "notes"},
+            data={"subject": "Soft Computing", "doc_type": "notes"},
             files={"file": ("database_notes.pdf", f, "application/pdf")},
         )
     assert response.status_code == 401
@@ -344,7 +344,7 @@ def test_ingest_invalid_signature_returns_401(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {fake_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 401
@@ -372,7 +372,7 @@ def test_ingest_expired_token_returns_401(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {expired_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 401
@@ -423,7 +423,7 @@ def test_ingest_invalid_doc_type_validation(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "research_paper"},
+                data={"subject": "Soft Computing", "doc_type": "research_paper"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 400
@@ -447,7 +447,7 @@ def test_ingest_invalid_unit_validation(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
                 data={
-                    "subject": "Database Management Systems",
+                    "subject": "Soft Computing",
                     "doc_type": "notes",
                     "unit": "105",  # > 99
                 },
@@ -476,7 +476,7 @@ def test_ingest_empty_file_returns_400(
         response = client.post(
             "/ingest",
             headers={"Authorization": f"Bearer {admin_token}"},
-            data={"subject": "Database Management Systems", "doc_type": "notes"},
+            data={"subject": "Soft Computing", "doc_type": "notes"},
             files={"file": ("empty.pdf", empty_stream, "application/pdf")},
         )
         assert response.status_code == 400
@@ -498,7 +498,7 @@ def test_ingest_unsupported_extension_returns_400(
         response = client.post(
             "/ingest",
             headers={"Authorization": f"Bearer {admin_token}"},
-            data={"subject": "Database Management Systems", "doc_type": "notes"},
+            data={"subject": "Soft Computing", "doc_type": "notes"},
             files={"file": ("script.py", stream, "text/plain")},
         )
         assert response.status_code == 400
@@ -520,7 +520,7 @@ def test_ingest_backslash_in_filename_rejected(
         response = client.post(
             "/ingest",
             headers={"Authorization": f"Bearer {admin_token}"},
-            data={"subject": "Database Management Systems", "doc_type": "notes"},
+            data={"subject": "Soft Computing", "doc_type": "notes"},
             files={"file": ("sub\\dir\\notes.pdf", stream, "application/pdf")},
         )
         assert response.status_code == 400
@@ -543,7 +543,7 @@ def test_ingest_path_traversal_filename_sanitized(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("../../etc/database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 200
@@ -569,7 +569,7 @@ def test_ingest_oversize_file_returns_413(
         response = client.post(
             "/ingest",
             headers={"Authorization": f"Bearer {admin_token}"},
-            data={"subject": "Database Management Systems", "doc_type": "notes"},
+            data={"subject": "Soft Computing", "doc_type": "notes"},
             files={"file": ("large_notes.pdf", oversize_stream, "application/pdf")},
         )
         assert response.status_code == 413
@@ -591,7 +591,7 @@ def test_ingest_corrupted_pdf_returns_400(
         response = client.post(
             "/ingest",
             headers={"Authorization": f"Bearer {admin_token}"},
-            data={"subject": "Database Management Systems", "doc_type": "notes"},
+            data={"subject": "Soft Computing", "doc_type": "notes"},
             files={"file": ("corrupt.pdf", corrupted_bytes, "application/pdf")},
         )
         assert response.status_code == 400
@@ -631,7 +631,7 @@ def test_ingest_cleans_up_temp_directory(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 200
@@ -690,7 +690,7 @@ def test_ingest_missing_api_key_error(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 503
@@ -717,7 +717,7 @@ def test_ingest_rate_limit_error(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 429
@@ -744,7 +744,7 @@ def test_ingest_timeout_error(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 504
@@ -771,7 +771,7 @@ def test_ingest_upstream_provider_error(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 502
@@ -801,7 +801,7 @@ def test_ingest_preserves_auth_schema_and_manifest_coexistence(
             response = client.post(
                 "/ingest",
                 headers={"Authorization": f"Bearer {admin_token}"},
-                data={"subject": "Database Management Systems", "doc_type": "notes"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
                 files={"file": ("database_notes.pdf", f, "application/pdf")},
             )
         assert response.status_code == 200
@@ -816,5 +816,62 @@ def test_ingest_preserves_auth_schema_and_manifest_coexistence(
         # 3. Verify public endpoints remain public
         assert client.get("/subjects").status_code == 200
         assert client.get("/health").status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_ingest_rejects_control_and_bidi_characters_in_filename(
+    ingest_settings: Settings,
+    test_stores,
+    admin_token: str,
+    sample_pdf: Path,
+):
+    app.dependency_overrides[get_settings] = lambda: ingest_settings
+    app.dependency_overrides[get_user_store] = lambda: UserStore(ingest_settings.sqlite_path)
+    try:
+        client = TestClient(app)
+        with sample_pdf.open("rb") as f:
+            resp = client.post(
+                "/ingest",
+                headers={"Authorization": f"Bearer {admin_token}"},
+                data={"subject": "Soft Computing", "doc_type": "notes"},
+                files={"file": ("notes\u202efd.pdf", f, "application/pdf")},
+            )
+        assert resp.status_code == 400
+        assert "invalid characters" in resp.json()["detail"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_concurrent_ingest_requests_with_real_qdrant_succeed(
+    ingest_settings: Settings,
+    test_stores,
+    admin_token: str,
+    pdf_factory,
+):
+    from concurrent.futures import ThreadPoolExecutor
+
+    pdfs = [
+        pdf_factory([f"Unit 1: Topic {idx}\nConcurrent note content {idx}."], name=f"c{idx}.pdf")
+        for idx in range(4)
+    ]
+    app.dependency_overrides[get_settings] = lambda: ingest_settings
+    app.dependency_overrides[get_user_store] = lambda: UserStore(ingest_settings.sqlite_path)
+    try:
+        client = TestClient(app)
+
+        def _upload(idx: int) -> int:
+            with pdfs[idx].open("rb") as stream:
+                resp = client.post(
+                    "/ingest",
+                    headers={"Authorization": f"Bearer {admin_token}"},
+                    data={"subject": "Soft Computing", "doc_type": "notes", "unit": "1"},
+                    files={"file": (f"c{idx}.pdf", stream, "application/pdf")},
+                )
+            return resp.status_code
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            statuses = list(pool.map(_upload, range(4)))
+        assert statuses == [200] * 4
     finally:
         app.dependency_overrides.clear()

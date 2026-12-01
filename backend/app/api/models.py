@@ -46,6 +46,7 @@ class AskRequest(BaseModel):
         default=None,
         ge=-1.0,
         le=1.0,
+        allow_inf_nan=False,
         description=(
             "Optional stricter evidence threshold. The configured server minimum "
             "cannot be lowered; "

@@ -21,6 +21,8 @@ class StoredUser(BaseModel):
     password_hash: str
     role: UserRole
     created_at: str
+    disabled: bool = False
+    token_version: int = 0
 
 
 class AuthenticatedUser(BaseModel):
@@ -30,6 +32,7 @@ class AuthenticatedUser(BaseModel):
 
     username: str
     role: UserRole
+    token_version: int = 0
 
 
 class TokenPayload(BaseModel):
@@ -41,6 +44,7 @@ class TokenPayload(BaseModel):
     role: UserRole
     exp: int
     iat: int
+    ver: int = 0
 
 
 class LoginRequest(BaseModel):

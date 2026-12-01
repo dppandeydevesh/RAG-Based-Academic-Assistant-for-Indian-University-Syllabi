@@ -721,3 +721,79 @@ def test_jwt_settings_reject_short_secret_and_non_hs256_algorithm():
         Settings(jwt_secret="too-short")
     with pytest.raises(ValueError):
         Settings(jwt_algorithm="none")
+
+
+def test_disabled_user_and_revoked_token_version_are_rejected(auth_settings: Settings):
+    from app.auth.jwt import decode_access_token
+    from app.auth.store import UserStore
+
+    store = UserStore(auth_settings.sqlite_path)
+    store.create_user("revoked_user", hash_password("StudentPass123!"), UserRole.STUDENT)
+    store.close()
+
+    app.dependency_overrides[get_settings] = lambda: auth_settings
+    app.dependency_overrides[get_user_store] = lambda: UserStore(auth_settings.sqlite_path)
+    try:
+        client = TestClient(app)
+        login_res = client.post(
+            "/auth/login",
+            json={"username": "revoked_user", "password": "StudentPass123!"},
+        )
+        assert login_res.status_code == 200
+        token = login_res.json()["access_token"]
+
+        # Revoke token version directly
+        store = UserStore(auth_settings.sqlite_path)
+        assert store.increment_token_version("revoked_user") == 1
+        store.close()
+        assert (
+            client.post(
+                "/ask",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"query": "hello"},
+            ).status_code
+            == 401
+        )
+
+        # Disabled user cannot log in or use newly/previously issued tokens
+        store = UserStore(auth_settings.sqlite_path)
+        store.set_user_disabled("revoked_user", True)
+        store.close()
+        assert (
+            client.post(
+                "/auth/login",
+                json={"username": "revoked_user", "password": "StudentPass123!"},
+            ).status_code
+            == 401
+        )
+        with pytest.raises(Exception, match="Unsupported JWT algorithm"):
+            decode_access_token(token, auth_settings.jwt_secret, algorithm="none")
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_concurrent_login_threads_do_not_hit_sqlite_thread_error(auth_settings: Settings):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.auth.store import UserStore
+
+    store = UserStore(auth_settings.sqlite_path)
+    store.create_user("concurrent_user", hash_password("StudentPass123!"), UserRole.STUDENT)
+    store.close()
+
+    app.dependency_overrides[get_settings] = lambda: auth_settings
+    try:
+        client = TestClient(app)
+
+        def _do_login(_idx: int) -> int:
+            resp = client.post(
+                "/auth/login",
+                json={"username": "concurrent_user", "password": "StudentPass123!"},
+            )
+            return resp.status_code
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            statuses = list(pool.map(_do_login, range(8)))
+        assert statuses == [200] * 8
+    finally:
+        app.dependency_overrides.clear()

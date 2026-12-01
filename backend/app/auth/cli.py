@@ -52,6 +52,21 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Optional override for the SQLite database path.",
     )
 
+    for cmd_name, help_text in (
+        ("disable-user", "Disable a local user account and revoke its active tokens."),
+        ("enable-user", "Re-enable a previously disabled local user account."),
+        ("revoke-tokens", "Revoke all active JWTs issued for a user."),
+        ("delete-user", "Permanently delete a local user account."),
+    ):
+        cmd_parser = subparsers.add_parser(cmd_name, help=help_text)
+        cmd_parser.add_argument("--username", required=True, help="Target account username.")
+        cmd_parser.add_argument(
+            "--sqlite-path",
+            type=Path,
+            default=None,
+            help="Optional override for the SQLite database path.",
+        )
+
     return parser
 
 
@@ -108,10 +123,52 @@ def list_users_cmd(args: argparse.Namespace) -> int:
             return 0
         sys.stdout.write(f"Found {len(users)} user(s):\n")
         for u in users:
+            status_label = "disabled" if u.disabled else "active"
             sys.stdout.write(
-                f"  - username: {u.username:<20} role: {u.role.value:<10} created: {u.created_at}\n"
+                f"  - username: {u.username:<20} role: {u.role.value:<10} "
+                f"status: {status_label:<10} created: {u.created_at}\n"
             )
         return 0
+    finally:
+        store.close()
+
+
+def _manage_account_cmd(args: argparse.Namespace) -> int:
+    """Handle disable-user, enable-user, revoke-tokens, and delete-user commands."""
+    db_path = args.sqlite_path or Settings().sqlite_path
+    store = UserStore(db_path)
+    try:
+        if args.command == "disable-user":
+            user = store.set_user_disabled(args.username, True)
+            if user is None:
+                sys.stderr.write(f"Error: User '{args.username}' not found.\n")
+                return 1
+            sys.stdout.write(f"User '{user.username}' disabled and active tokens revoked.\n")
+            return 0
+        if args.command == "enable-user":
+            user = store.set_user_disabled(args.username, False)
+            if user is None:
+                sys.stderr.write(f"Error: User '{args.username}' not found.\n")
+                return 1
+            sys.stdout.write(f"User '{user.username}' enabled.\n")
+            return 0
+        if args.command == "revoke-tokens":
+            version = store.increment_token_version(args.username)
+            if version is None:
+                sys.stderr.write(f"Error: User '{args.username}' not found.\n")
+                return 1
+            sys.stdout.write(
+                f"Revoked tokens for user '{args.username.strip().casefold()}' "
+                f"(token_version={version}).\n"
+            )
+            return 0
+        if args.command == "delete-user":
+            if not store.delete_user(args.username):
+                sys.stderr.write(f"Error: User '{args.username}' not found.\n")
+                return 1
+            sys.stdout.write(f"User '{args.username.strip().casefold()}' deleted.\n")
+            return 0
+        return 1
     finally:
         store.close()
 
@@ -123,8 +180,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "create-user":
         return create_user_cmd(args)
-    elif args.command == "list-users":
+    if args.command == "list-users":
         return list_users_cmd(args)
+    if args.command in {"disable-user", "enable-user", "revoke-tokens", "delete-user"}:
+        return _manage_account_cmd(args)
     return 1
 
 

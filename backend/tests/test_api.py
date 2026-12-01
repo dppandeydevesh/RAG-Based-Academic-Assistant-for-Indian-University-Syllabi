@@ -35,7 +35,7 @@ def _sample_search_result(chunk_id: str, text: str) -> SearchResult:
             page=1,
             page_kind="pdf_page",
             extraction="native",
-            subject="Database Management Systems",
+            subject="Soft Computing",
             doc_type=DocumentType.NOTES,
             unit=1,
             year=2026,
@@ -112,9 +112,10 @@ def test_get_subjects(client):
     assert response.status_code == 200
     data = response.json()
     assert "subjects" in data
-    assert "Database Management Systems" in data["subjects"]
-    assert "Operating Systems" in data["subjects"]
-    assert "Computer Networks" in data["subjects"]
+    assert "Soft Computing" in data["subjects"]
+    assert "Agile Software Development" in data["subjects"]
+    assert "Industrial Management" in data["subjects"]
+    assert "Cryptography" in data["subjects"]
 
 
 def test_post_ask_successful_grounded_answer(client):
@@ -122,7 +123,7 @@ def test_post_ask_successful_grounded_answer(client):
         "/ask",
         json={
             "query": "What is a primary key?",
-            "subject": "Database Management Systems",
+            "subject": "Soft Computing",
             "unit": 1,
         },
     )
@@ -166,7 +167,7 @@ def test_post_ask_case_insensitive_subject_normalization(client):
         "/ask",
         json={
             "query": "What is a primary key?",
-            "subject": "database management systems",  # lowercase
+            "subject": "soft computing",  # lowercase
         },
     )
     assert response.status_code == 200
@@ -253,5 +254,122 @@ def test_post_ask_upstream_provider_error():
         response = client.post("/ask", json={"query": "Any question"})
         assert response.status_code == 502
         assert "provider encountered an error" in response.json()["detail"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_post_ask_maps_retrieval_errors_and_attaches_security_headers():
+    from app.retrieval.errors import (
+        EmbeddingProviderError,
+        EmbeddingTimeoutError,
+        IndexIncompatibilityError,
+    )
+    from app.retrieval.errors import (
+        MissingApiKeyError as RetrievalMissingApiKeyError,
+    )
+    from app.retrieval.errors import (
+        RateLimitError as RetrievalRateLimitError,
+    )
+
+    cases = [
+        (RetrievalMissingApiKeyError("missing"), 503),
+        (RetrievalRateLimitError("429"), 429),
+        (EmbeddingTimeoutError("timeout"), 504),
+        (EmbeddingProviderError("bad upstream"), 502),
+        (IndexIncompatibilityError("dim mismatch"), 503),
+    ]
+    for exc, expected_code in cases:
+        mock_svc = MagicMock()
+        mock_svc.answer.side_effect = exc
+        app.dependency_overrides[get_generation_service] = lambda svc=mock_svc: svc
+        try:
+            response = TestClient(app).post("/ask", json={"query": "Test"})
+            assert response.status_code == expected_code
+            assert response.headers.get("X-Content-Type-Options") == "nosniff"
+            assert response.headers.get("X-Frame-Options") == "DENY"
+            assert response.headers.get("Cache-Control") == "no-store"
+        finally:
+            app.dependency_overrides.pop(get_generation_service, None)
+
+
+def test_concurrent_and_sequential_ask_reuse_qdrant_lock_cleanly(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.ingestion.models import Chunk
+    from app.retrieval.base import EmbeddingTask
+    from app.retrieval.fake import FakeEmbeddingClient
+    from app.retrieval.qdrant import QdrantVectorStore
+
+    real_settings = Settings(
+        _env_file=None,
+        qdrant_path=tmp_path / "qdrant",
+        sqlite_path=tmp_path / "meta.sqlite3",
+        embedding_cache_dir=tmp_path / "cache" / "emb",
+        embedding_provider="fake",
+        generation_provider="fake",
+        gemini_embedding_dim=32,
+        local_embedding_dim=32,
+        retrieval_score_threshold=0.35,
+    )
+    embedder = FakeEmbeddingClient(dimension=32)
+    store = QdrantVectorStore(path=real_settings.qdrant_path, dimension=32)
+    sc_chunk = Chunk(
+        id="sc-1",
+        document_id="doc-sc",
+        text="McCulloch-Pitts neuron computes weighted binary threshold.",
+        token_count=7,
+        metadata=ChunkMetadata(
+            source_file="sc.pdf",
+            page=1,
+            page_kind="pdf_page",
+            extraction="native",
+            subject="Soft Computing",
+            doc_type=DocumentType.NOTES,
+            unit=1,
+            year=2025,
+        ),
+    )
+    stale_dbms = Chunk(
+        id="dbms-1",
+        document_id="doc-dbms",
+        text="DBMS Boyce Codd normal form BCNF.",
+        token_count=6,
+        metadata=ChunkMetadata(
+            source_file="dbms.pdf",
+            page=1,
+            page_kind="pdf_page",
+            extraction="native",
+            subject="Database Management Systems",
+            doc_type=DocumentType.NOTES,
+            unit=1,
+            year=2025,
+        ),
+    )
+    vectors = embedder.embed_texts([sc_chunk.text, stale_dbms.text], task=EmbeddingTask.DOCUMENT)
+    store.upsert([sc_chunk, stale_dbms], vectors)
+    store.close()
+
+    app.dependency_overrides[get_settings] = lambda: real_settings
+    try:
+        client = TestClient(app)
+        # Sequential /ask after 400 error must not leak Qdrant file lock
+        bad = client.post("/ask", json={"query": "hello", "subject": "Unknown Subject"})
+        assert bad.status_code == 400
+
+        # Unfiltered query must exclude stale unconfigured Database Management Systems chunk
+        unfiltered = client.post("/ask", json={"query": "BCNF"})
+        assert unfiltered.status_code == 200
+        assert unfiltered.json()["refused"] is True
+
+        # Concurrent requests must share the thread-safe store without Storage lock errors
+        def _ask(_idx: int) -> int:
+            return client.post(
+                "/ask",
+                json={"query": "McCulloch-Pitts neuron", "subject": "Soft Computing"},
+            ).status_code
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            codes = list(pool.map(_ask, range(6)))
+        assert codes == [200] * 6
     finally:
         app.dependency_overrides.clear()
