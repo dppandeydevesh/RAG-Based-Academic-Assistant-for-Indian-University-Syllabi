@@ -41,7 +41,7 @@ packages = ["backend/app"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]
-pythonpath = ["backend"]
+pythonpath = ["backend", "."]
 addopts = "-ra"
 markers = ["ocr: requires a real local Tesseract executable and eng language data"]
 

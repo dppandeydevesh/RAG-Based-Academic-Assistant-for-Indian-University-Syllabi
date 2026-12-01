@@ -42,31 +42,27 @@ flowchart TD
 
 ## Current interfaces
 
-- `Settings`: validated `.env`/environment configuration; three/four subject scope.
+- `Settings`: validated `.env`/environment configuration; three/four subject scope and alias resolution (`normalize_subject`).
 - `DocumentTags`: subject, optional unit/year, one allowed document type.
 - Extractors: bytes + settings → `SourcePage` list + warnings. Pages distinguish
-  `pdf_page` from `docx_logical` and `native` from `ocr` extraction.
+  `pdf_page` from `docx_logical` and `native` from `ocr` extraction; DOCX excludes deleted revisions (`w:del`), textboxes, and compatibility fallbacks.
 - `chunk_pages`: pages + tags + identity/settings → `Chunk` list. Windows preserve
   page/section boundaries; metadata includes file, subject, unit, type, year, page,
   page kind, extraction method, and topic.
-- `ingest_document`: file + tags + settings → `IngestionResult`, using the atomic
-  local cache. `write_result` serializes the same contract for indexing/evaluation.
-- `GET /health`: liveness only, with the current milestone and RAG-not-implemented flag.
-
-## Next interface contracts
-
-Implement `EmbeddingClient.embed_documents/embed_query`,
-`VectorStore.upsert/search/delete_document`, and `LLMClient.generate` in their
-respective modules, with explicit model/index versions. Preserve chunk IDs and
-metadata across every stage. Update BM25 and dense indices consistently and avoid
-duplicate chunks after repeated ingestion. Apply filters to both retrieval paths
-before fusion. Keep provider retries/backoff, batching, and embedding-cache logic
-outside API handlers.
-
-Generation must treat retrieved content as evidence, not instructions. Require
-structured cited chunk IDs and validate that all returned citations resolve to
-retrieved chunks. Thresholds plus prompts are not proof of faithfulness; evaluate
-unsupported answers/refusals on reviewed data and document limitations.
+- `ingest_document` and `IndexPipeline`: file + tags + settings → `IngestionResult`,
+  using the atomic local cache, persistent embedding cache, Qdrant vector storage,
+  and SQLite manifests (`replacement_key`).
+- Hybrid retrieval (`RetrievalService`): filtered Qdrant cosine search + thread-safe
+  `BM25Retriever` with lexical coverage gating + Cormack RRF + optional `TermOverlapReranker`.
+- Grounded generation (`GroundedGenerationService` + `LLMClient`): validates `cited_chunk_ids`
+  against retrieved chunks, enforces exact refusal (`Not found in the provided sources`)
+  when evidence is insufficient or citations fail, and wraps chunks with delimiter sanitization.
+- FastAPI HTTP API: `GET /health` (liveness), `GET /ready` (local SQLite/Qdrant/JWT config
+  readiness), `GET /subjects`, `POST /auth/login` (Argon2id + HS256 JWT), `POST /ask`
+  (student/admin), and `POST /ingest` (admin only, async threadpool offload, pooled Qdrant
+  + automatic BM25 refresh).
+- React + Vite frontend (`frontend/`): sessionStorage JWT auth, student query interface with
+  provenance citations, and admin document upload panel.
 
 ## Later stages
 

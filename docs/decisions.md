@@ -295,12 +295,16 @@ are different quantities with different scales; they are never compared against 
   memory use, and indexing/query latency have not been benchmarked. This implementation has not been
   validated for large corpora; benchmark the reviewed course material before drawing performance
   conclusions or expanding scope.
-- **Index lifecycle**: `create_retrieval_service()` scrolls Qdrant and builds a BM25 index whenever it
-  is called. The current FastAPI dependency constructs a generation/retrieval service for each
-  `/ask` request, so each request reloads the indexed chunks. `refresh_bm25()` supports refreshing a
-  long-lived `RetrievalService`, but the current API does not retain such a service or expose a refresh
-  operation. Consider an application-scoped service with explicit shutdown and refresh behavior if
-  the per-request Qdrant scan becomes costly. The offline CLI remains separate from the API process.
+- **Index lifecycle & concurrency pooling**: `RetrievalService.refresh_bm25()` reloads indexed
+  chunks into `BM25Retriever` (`threading.RLock()`). In FastAPI (`api/deps.py`), Qdrant local
+  storage is accessed through a reference-counted thread-safe pool (`QdrantVectorStore` `RLock`)
+  pinned across `lifespan` startup/shutdown in server mode and closed when in-flight requests
+  complete in isolated test mode. Successful `/ingest` operations call `refresh_runtime_bm25`
+  so the shared BM25 index stays current without opening duplicate `.lock`-conflicting Qdrant clients.
+- **Lexical coverage gate**: When dense similarity finds zero candidates above `0.35`, sparse
+  BM25 candidates must pass `_passes_lexical_evidence_gate()` (multi-term queries require at least
+  50% / minimum 2 non-stopword query terms present in the chunk) so single boilerplate word matches
+  do not bypass refusal guarantees.
 
 ## SQLite Authentication and Role-Gated API (Task 4)
 
@@ -313,9 +317,16 @@ CREATE TABLE IF NOT EXISTS users (
     username TEXT PRIMARY KEY,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK(role IN ('student', 'admin')),
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    disabled INTEGER NOT NULL DEFAULT 0,
+    token_version INTEGER NOT NULL DEFAULT 0
 );
 ```
+- **Thread safety, revocation, and DB permissions**: `UserStore` serializes connection access via
+  `threading.RLock()`, enables `busy_timeout = 5000`, restricts SQLite files to `0o600` on disk,
+  and enforces `disabled` and `token_version` (`ver` JWT claim) checks on every authenticated request.
+  `login` runs constant-cost dummy Argon2 verification on unknown accounts behind a bounded
+  concurrency semaphore (`_LOGIN_SEMAPHORE`) to avoid user enumeration timing leaks and RAM spikes.
 - **Coexistence**: The `users` table shares the database with `index_metadata` and `document_manifests`
   without schema collisions. `UserStore` and `ManifestStore` manage their respective tables
   independently with foreign keys enabled and WAL mode.

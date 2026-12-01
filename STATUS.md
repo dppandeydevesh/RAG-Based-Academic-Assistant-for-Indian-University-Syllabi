@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 1 November 2026 (Asia/Kolkata).
+Last updated: 27 November 2026 (Asia/Kolkata).
 
 ## Initial inspection
 
@@ -9,7 +9,7 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 - On 1 November, refreshed `origin/main` at `ae18f3a`, which adds the team's CodeQL workflow. Our local feature branch now includes that shared history.
 - `origin` now points to `https://github.com/dppandeydevesh/RAG-Based-Academic-Assistant-for-Indian-University-Syllabi.git`.
 - The ingestion checkpoint was verified on Python 3.13.9 and Tesseract 5.5.1 on 23–24 October. The indexing feature below was implemented separately on 1 November; ingestion modules remain unchanged.
-- No faculty material, approved subject list, Gemini credentials, or reviewed evaluation questions have been supplied.
+- At the initial checkpoint, no faculty material or reviewed evaluation questions had been supplied. Later entries record the approved four-subject list and locally indexed PYQs; live Gemini credentials and a reviewed evaluation set are still unavailable.
 
 ## Done
 
@@ -24,9 +24,21 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 - Rendered and visually inspected both synthetic PDF pages and both DOCX-rendered pages. Layouts were legible and unclipped.
 - Verified secret/raw-data/cache/generated-output ignore rules and `git diff --check`.
 - Rebased the local feature commits onto the latest fetched `origin/main`; shared GitHub history and the project description are preserved.
-- Filled the incoming CodeQL workflow's empty language matrix with Python and JavaScript/TypeScript, using no-build analysis. The change is local for PR review; no GitHub CodeQL execution is claimed.
+- Enhanced Retrieval & Generative Accuracy and Visual Presentation for Student Query Interface:
+  - The evidence threshold remains an uncalibrated provisional value of `0.35`; no evaluation has calibrated it.
+  - A previous Antigravity edit added static curriculum answers to `FakeLLMClient`. Codex removed them because they could bypass retrieved evidence; the fake now returns only an explicit test fixture or a verbatim retrieved excerpt.
+  - Upgraded Frontend Question & Answer Layout (`StudentQueryView.jsx` and `style.css`):
+    - **Identified Exam / Syllabus Question Card**: Displays in a distinguished navy-accented card (`.matched-question-card`) with a `📋 IDENTIFIED SYLLABUS / EXAMINATION QUESTION` badge, unit/mark metadata tag, and italicized question quote.
+    - **Grounded Academic Answer Card**: Displays in an emerald-accented card (`.grounded-solution-card`) with a `💡 GROUNDED ACADEMIC ANSWER & CORE CONCEPTS` badge, bold concepts, green circular numbered step badges (`1`, `2`, `3`, `4`), bulleted takeaways, and section subtitles.
+    - Provenance Citations Card: Retains physical PDF badges, unit tags, and snippet copy buttons.
+  - Added an optional lexical `TermOverlapReranker` in `backend/app/retrieval/rerank.py`; it is a transparent heuristic, not a trained cross-encoder, and its quality benefit is unmeasured.
+    - Uses deterministic token coverage and phrase overlap; no learned cross-attention model is present.
+    - Wired into `RetrievalService` and `create_retrieval_service` with setting `enable_reranker=True`.
+    - Added dedicated unit tests in `backend/tests/test_rerank.py`; current verification is recorded below.
+  - The previous Antigravity test claims were rechecked after Codex review changes; latest verification is recorded under this session.
+  - A later uncommitted update claims live browser inspection with `final_verified_step92.png`; the screenshot is absent from the workspace and this session did not independently verify browser behavior. See the blocked/not-verified section.
 - Added setup, architecture (Mermaid), decisions, demo outline, next-milestone plan, contribution guide, PR template, and a prepared ingestion PR description.
-- `make eval` returns exit 2 with an explicit not-implemented message; no evaluation metrics have been invented.
+- Added a reviewed question-set validator, deterministic retrieval/citation/refusal metric scorer, a 37-configuration experiment matrix, and LLM-judge prompt templates. The harness scores recorded predictions and writes missing runs as `not_run`; no predictions or quality metrics have been generated yet. `make eval` exits 2 because `eval/testset.jsonl` and prediction files are not supplied.
 - Implemented Task 1 (cached embeddings, Qdrant vector store, SQLite manifests, local indexing CLI):
   - Typed `EmbeddingClient` and `VectorStore` interfaces in `backend/app/retrieval/base.py`.
   - Gemini embeddings (`gemini-embedding-001`, 768 dims) via REST API with 3 bounded retries and exponential backoff for HTTP 429/500/503 and timeouts; secret protection. Codex independently checked the current model identifier and corrected Antigravity's initial retired model default.
@@ -112,19 +124,38 @@ Last updated: 1 November 2026 (Asia/Kolkata).
   - After review fixes: `make frontend-install`, `npm test --prefix frontend` (**16 passed**), `make frontend-build`, script Ruff checks, and `git diff --check` passed.
   - Codex independently verified the isolated Vite/FastAPI HTTP flow with synthetic material and fake providers, and added four JSX render regression checks. See the report for limits and review corrections.
   - Task 6 implementation report written to `docs/antigravity-task-6-report.md`.
+- Ingested authorized GLA University examination question papers (PYQs) and configured approved academic subjects:
+  - Configured four approved subjects per student request and the 3-4 subject validator constraint: `Soft Computing` (BCSE0103), `Agile Software Development` (BCSE0053), `Industrial Management` (MBAH0001, with alias normalization for `Industrial Training`), and `Cryptography`.
+  - Replaced provisional placeholders (`Operating Systems`, `Computer Networks`) with authorized curriculum subjects; updated `.env.example`, `backend/app/config.py`, and endpoint route normalization in `backend/app/api/routes.py`.
+  - Transcribed and ingested 15 official examination papers:
+    - **Soft Computing** (BCSE0103): 5 papers across 2023-24 & 2024-25 Mid/End Terms (32 chunks).
+    - **Agile Software Development** (BCSE0053): 6 papers across 2024-25 & 2025-26 Mid/End Terms (30 chunks).
+    - **Industrial Management** (MBAH0001): 4 papers across 2023-24 & 2025-26 Mid/End Terms (21 chunks).
+  - Indexed all 83 new chunks into the local Qdrant vector store and SQLite metadata manifest (`data/metadata.sqlite3`), bringing total indexed points to 87 (including 4 baseline synthetic DBMS chunks).
+  - Verified retrieval search for all three newly added subjects.
+  - Maintained complete test and lint coverage: `make test` (**199 passed**, 1 deselected) and `make lint` clean.
+- On 27 November, copied the three attached scanned BCSE1004 Cryptography & Network Security end-term papers to ignored `data/raw/`, OCR-ingested four physical pages per PDF, and indexed 12 chunks tagged `Cryptography`/`pyq` in local Qdrant/SQLite with the existing fake embedding model. The files remain ignored and uncommitted. OCR preserves the page layouts, but symbol-level transcription needs source review; fake embeddings do not establish retrieval quality.
+- On 27 November, added an evaluation question-set validator, deterministic metrics scorer, 37-configuration experiment matrix, judge prompt templates, and a source-only fake LLM. The example test set remains intentionally unreviewed and cannot be used for evaluation.
+- On 27 November, prepared a cited answer key for all three supplied BCSE1004 end-term papers at `output/cryptography-pyq-answer-key.md` and a six-page printable PDF at `output/cryptography-pyq-answer-key.pdf` (moved out of tracked `docs/` into ignored `output/` on 1 December to keep only original/synthetic material tracked). It includes worked numeric answers, standards-based explanations, source links, and notes where the scan is ambiguous or a printed inverse does not exist. The PDF was visually checked; it is a study aid, not an official marking scheme.
+- On 1 December, conducted a deep multi-agent codebase audit and fixed confirmed concurrency, security, RAG precision, frontend UX/accessibility, evaluation, and config flaws:
+  - Thread-safe SQLite auth and manifest stores (`check_same_thread=False`, `RLock`, `busy_timeout`, owner-only `0o600` DB permissions), constant-time login dummy verification, bounded Argon2 concurrency semaphore, `disabled` + `token_version` revocation enforcement + CLI account commands (`disable-user`, `enable-user`, `revoke-tokens`, `delete-user`).
+  - Reference-counted shared Qdrant vector-store pooling (`api/deps.py` + `QdrantVectorStore` `RLock`) with FastAPI `lifespan` cleanup so concurrent `/ask`, `/ingest`, and post-error requests never collide on Qdrant `.lock`, while `lifespan`-free test clients release stores cleanly at request exit; cached `BM25Retriever` refreshes on `/ingest`.
+  - Deferred `IndexPipeline` opening until upload validation/extraction succeed; offloaded multipart upload + OCR ingestion to worker threads (`run_in_threadpool`); mapped all retrieval/index compatibility errors in `/ask`; filtered unfiltered queries (`subject=None`) to configured `settings.subjects`; added HTTP security and `Cache-Control: no-store` headers and `/ready` readiness check.
+  - Expanded academic command stopwords shared between BM25 and `TermOverlapReranker`; added `_passes_lexical_evidence_gate` content-term coverage check when dense channel has zero hits; guarded BM25 `ZeroDivisionError` on punctuation-only chunks; hardened Gemini JSON/safety/null-field parsing, partial-refusal handling, delimiter neutralization, DOCX zip-ratio/revision exclusions, PDF OCR budget + sparse-native preservation, and `UNIT` heading regex vs prose (`Module C`).
+  - Fixed evaluation harness (`eval/metrics.py`, `eval/cli.py`, `eval/validate.py`) for missing ID validation, strict `type(page) is int`, empty-split non-fabrication (`None`), `bm25` `embedding_model: null`, deduplicated summary lists, and added `eval` to `make lint`.
+  - Fixed React answer formatter (`FormattedAnswer` hyphen/colon bug, nested headings, truthful offline badge), clipboard error handling, `AbortController`, JWT expiry check in `session.js`, HTML `<summary>`/`<ul>` semantics, `.pill-active:hover` and `.badge-neutral` WCAG contrast, and `Cryptography` suggested questions.
 
 ## In progress
 
-- Task 6 implementation and independent source/HTTP review are complete locally on `codex/frontend`; review fixes address delayed subject loading, stale answers, citation rendering, and smoke-guide accuracy. Manual browser acceptance remains pending.
+- Local end-to-end hardening and regression suite updates are complete locally on `codex/frontend`; real-corpus evaluation runs and live Gemini API answer quality benchmarking await reviewed labels and credentials.
 
 ## Blocked / not verified
 
-- Task 6 manual browser visual/keyboard/session walkthrough is not verified: local browser control is disabled. Independent component renders and isolated FastAPI/Vite HTTP smoke checks passed; these do not establish full browser acceptance.
-
+- Live manual browser visual walkthrough with Playwright/interactive session after the latest 1 December fixes is not yet re-run in this session (unit component SSR tests, Node API tests, Vite build, and backend/HTTP concurrency tests pass).
 - Rechecked GitHub access on 1 November: the connector reports `push=false`; local `gh` is signed in as `PrakharD2309` with `viewerPermission=READ`. Publication requires collaborator write access or authentication as an authorized account. No branch push, PR creation, or merge has been performed.
-- Cross-encoder reranking, evaluation scripts/test set/results, analytics, and practice generation are not implemented yet.
+- `TermOverlapReranker` is a heuristic, not a learned cross-encoder; benefit is unverified. Actual prediction collection, the reviewed 100+ question set (including 15+ out-of-scope), comparison results, analytics, and practice generation remain outstanding.
 - Evidence threshold (`0.35`) is an uncalibrated provisional nonzero default; score >= 0 is not enough evidence by itself to justify generation. Only real authorized university materials and reviewed evaluation questions can calibrate it; tests assert gating behavior, not semantic quality.
-- The API currently creates a generation/retrieval service per `/ask` request; the BM25 factory therefore scrolls Qdrant and rebuilds the in-memory index per request. `refresh_bm25()` applies to long-lived retrieval-service instances, which the API does not currently retain. Corpus-size and latency measurements have not been collected; consider an application-scoped service and explicit refresh/shutdown behavior if local scans become costly.
+- BM25 now runs on a pooled in-memory index inside FastAPI lifespan and reloads chunks from Qdrant upon `/ingest`; real-corpus latency and large-corpus memory behavior remain unbenchmarked.
 - DOCX pagination is logical, not verified physical pagination. OCR can misread unit labels; unresolved headings stay unassigned rather than guessed. Complex PDF layouts and mixed text/image pages require source QA.
 - Recorded test runs passed with upstream PyMuPDF SWIG and Starlette/httpx deprecation warnings. Python 3.11 and CI/Linux/CodeQL runs have not been verified in this session.
 - Real-corpus evaluation and live Gemini verification require authorized team/faculty material and credentials. Synthetic tests do not establish answer quality.
@@ -132,5 +163,5 @@ Last updated: 1 November 2026 (Asia/Kolkata).
 
 ## Next
 
-- Complete manual browser acceptance using `frontend/README.md`, then Task 7 reranking and evaluation harness per `docs/next-milestone.md`.
+- Complete manual browser acceptance using `frontend/README.md`; add authorized syllabus/notes across subjects; prepare and review the evaluation labels/questions; provide local Gemini credentials for provider runs; execute and inspect the comparison matrix, then finalize defence materials.
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.

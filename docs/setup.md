@@ -32,8 +32,10 @@ make frontend-dev
 
 Backend: `http://127.0.0.1:8000/health`; API documentation:
 `http://127.0.0.1:8000/docs`. Frontend: use the local URL printed by Vite.
-Stop development servers with Ctrl-C. `/health` reports process liveness and
-explicitly identifies RAG as not implemented. No upload/ask/auth endpoint exists yet.
+Stop development servers with Ctrl-C. The API includes public health/subject
+discovery, login, protected student/admin query, and admin-only document upload.
+Use generated sample material for a smoke run; provider-backed generation needs
+`GEMINI_API_KEY` in the ignored `.env` file.
 
 `make setup` installs an editable backend package into `.venv`; no activation is
 necessary. If using a restricted shell, set `UV_CACHE_DIR` to a writable temporary
@@ -42,12 +44,12 @@ use only local files and Tesseract. No model downloads or API keys are needed.
 
 ## Ingest authorized material
 
-Set `SUBJECTS` in `.env` to a JSON list of three or four faculty-approved names.
-The supplied names are provisional. Use an exact configured name with `--subject`.
+The current `.env.example` lists the four approved project subjects. Keep local
+changes to the subject list in ignored `.env`, and use an exact configured name.
 
 ```sh
 .venv/bin/python -m app.ingestion.cli 'data/raw/my_notes.pdf' \
-  --subject 'Database Management Systems' --doc-type notes --year 2026 \
+  --subject 'Cryptography' --doc-type notes --year 2026 \
   --output data/processed/my_notes.json
 ```
 
@@ -98,6 +100,7 @@ Embedding caching will be a separate feature in the next milestone.
   detecting image-only content. Manual source QA is necessary.
 - `make test` is deterministic and does not require Tesseract. `make test-ocr`
   uses the real executable on a generated image-only page and fails if missing.
-- `make lint` verifies formatting and lint. `make eval` currently exits nonzero;
-  evaluation metrics, retrieval, Gemini behavior, and production deployment are
-  not part of this first checkpoint.
+- `make lint` verifies formatting and lint. `make eval-validate` checks the full
+  reviewed evaluation set. `make eval` scores recorded matrix predictions and
+  fails with a `not_run` summary until all required runs are present; it does not
+  create or fabricate predictions.
