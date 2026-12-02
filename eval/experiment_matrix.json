@@ -1,0 +1,24 @@
+{
+  "purpose": "Planned comparison dimensions; run records must identify the selected values and actual model/version.",
+  "baseline": {
+    "generation": "plain_gemini",
+    "chunk_size_words": null,
+    "embedding": null,
+    "retrieval": "none",
+    "reranker": "off"
+  },
+  "rag_dimensions": {
+    "generation": "rag_gemini",
+    "chunk_size_words": [256, 512, 1024],
+    "embedding": ["gemini-embedding-001", "BAAI/bge-small-en-v1.5"],
+    "retrieval": ["dense", "bm25", "hybrid_rrf"],
+    "reranker": ["off", "term_overlap"]
+  },
+  "total_experiments": 37,
+  "notes": [
+    "The baseline is plain Gemini without retrieved passages; BM25-only does not require embeddings.",
+    "Chunk size is measured by the project's deterministic word/punctuation counter, not model tokens.",
+    "This is the planned matrix (one plain baseline plus 36 RAG combinations), not evidence that runs occurred. Record skipped/error runs too.",
+    "The local lexical reranker is a heuristic and must not be described as a learned cross-encoder."
+  ]
+}

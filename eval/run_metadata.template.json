@@ -1,0 +1,9 @@
+{
+  "experiment": "baseline_plain_gemini",
+  "run_timestamp": "REPLACE_WITH_ISO8601_TIMESTAMP",
+  "corpus_version": "REPLACE_WITH_APPROVED_CORPUS_VERSION_OR_HASH",
+  "question_set_sha256": "REPLACE_WITH_SHA256_OF_TESTSET_JSONL",
+  "generation_model": "REPLACE_WITH_EXACT_GENERATION_MODEL_ID",
+  "embedding_model": null,
+  "cost_usd": null
+}
