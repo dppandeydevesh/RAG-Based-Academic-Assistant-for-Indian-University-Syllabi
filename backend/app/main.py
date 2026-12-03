@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.deps import get_settings, set_runtime_lifespan
 from app.api.routes import router as api_router
+from app.auth.bootstrap import ensure_demo_student
 from app.auth.store import UserStore
 from app.config import Settings
 
@@ -18,7 +19,8 @@ _NO_STORE_PREFIXES = ("/auth", "/login", "/ask", "/ingest")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Activate shared runtime pooling on startup and close resources cleanly on shutdown."""
+    """Provision optional demo access and manage shared runtime resources."""
+    ensure_demo_student(get_settings())
     set_runtime_lifespan(True)
     try:
         yield

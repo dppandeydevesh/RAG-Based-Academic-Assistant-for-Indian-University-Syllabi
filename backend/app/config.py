@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -89,6 +89,8 @@ class Settings(BaseSettings):
     jwt_secret: str | None = None
     jwt_algorithm: Literal["HS256"] = "HS256"
     jwt_expire_minutes: int = Field(default=60, ge=1, le=10080)
+    demo_student_username: str | None = Field(default=None, min_length=1, max_length=100)
+    demo_student_password: SecretStr | None = None
 
     @field_validator("subjects")
     @classmethod
@@ -123,6 +125,20 @@ class Settings(BaseSettings):
         """Prevent non-advancing chunk windows."""
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
+        return self
+
+    @model_validator(mode="after")
+    def validate_demo_student(self) -> "Settings":
+        """Require both demo student credentials and a nontrivial password together."""
+        if (self.demo_student_username is None) != (self.demo_student_password is None):
+            raise ValueError(
+                "DEMO_STUDENT_USERNAME and DEMO_STUDENT_PASSWORD must be set together"
+            )
+        if (
+            self.demo_student_password is not None
+            and len(self.demo_student_password.get_secret_value()) < 12
+        ):
+            raise ValueError("DEMO_STUDENT_PASSWORD must be at least 12 characters long")
         return self
 
 

@@ -18,6 +18,22 @@ semantic quality remain separate evidence items.
 5. Follow the manual visual, keyboard, login/logout, citation, and upload checks in
    `frontend/README.md`.
 
+## Render Free demo login
+
+The API stores accounts in its configured SQLite file. For a Render Free demo,
+configure `DEMO_STUDENT_USERNAME` and `DEMO_STUDENT_PASSWORD` as environment
+variables on the **Python API Web Service**, not on the frontend Static Site. Use
+a unique username and a private password of at least 12 characters. Never commit
+or share the password. The API creates this account as a student during startup
+only when it is missing; it does not reset an existing account's password or
+create an admin account.
+
+Render Free services do not provide persistent disks. SQLite users, indexed
+documents, and local Qdrant data can disappear when the instance is replaced, so
+the configured demo student is recreated from the environment variables at the
+next startup, but documents may need to be re-ingested. This is suitable for a
+temporary class demo, not durable accounts or data.
+
 ## Walkthrough
 
 1. Sign in as admin and upload an authorized PDF or DOCX with a configured subject
