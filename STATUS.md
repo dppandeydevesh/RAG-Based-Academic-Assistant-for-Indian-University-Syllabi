@@ -173,3 +173,7 @@ Last updated: 3 December 2026 (Asia/Kolkata).
 - Prepared `output/pdf/G62_RAG_Academic_Assistant_Project_Report.pdf` from the supplied project synopsis, the project report template, and implementation/status records in this repository. The report expands the synopsis into six software-project chapters, diagrams, data design, representative verification scenarios, appendices, and references. It distinguishes proposed scope from implemented features and pending work.
 - Checked all 38 PDF pages for A4 dimensions, extractable content, and replacement characters; rendered and visually reviewed representative cover, front matter, design diagrams, schema, testing/evaluation, and reference pages. No software tests were rerun for this documentation task; test results in the report are historical records from the project status.
 - The declaration and certificate still need group/supervisor review and signatures, and the acknowledgement is marked as a draft. Academic-quality evaluation, provider comparisons, and user-study results remain pending and are not claimed in the report.
+
+## Report publication - 3 December 2026
+
+- Pushed the report and status update on `codex/project-report` and opened PR #2 against `main` for team review. The report has not been merged.
