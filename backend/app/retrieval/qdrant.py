@@ -237,6 +237,15 @@ class QdrantVectorStore(VectorStore):
         with self._lock:
             return self._client.count(collection_name=self.collection_name).count
 
+    def clear(self) -> None:
+        """Delete all local points so an external durable store can rebuild this cache."""
+        with self._lock:
+            self._client.delete_collection(collection_name=self.collection_name)
+            self._client.create_collection(
+                collection_name=self.collection_name,
+                vectors_config=VectorParams(size=self.dimension, distance=Distance.COSINE),
+            )
+
     def scroll_chunks(
         self,
         filters: VectorFilter | None = None,

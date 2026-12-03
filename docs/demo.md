@@ -20,19 +20,58 @@ semantic quality remain separate evidence items.
 
 ## Render Free demo login
 
-The API stores accounts in its configured SQLite file. For a Render Free demo,
-configure `DEMO_STUDENT_USERNAME` and `DEMO_STUDENT_PASSWORD` as environment
-variables on the **Python API Web Service**, not on the frontend Static Site. Use
-a unique username and a private password of at least 12 characters. Never commit
-or share the password. The API creates this account as a student during startup
-only when it is missing; it does not reset an existing account's password or
-create an admin account.
+Render Free local files are temporary. This app can keep its local Qdrant search
+cache rebuildable by storing the authoritative chunk text, provenance, and
+embedding vectors in a MongoDB Atlas Free cluster. Qdrant reloads that data on
+startup, and BM25 is rebuilt from the restored chunks. The app refuses to claim
+readiness if Atlas is selected but unreachable. Atlas Free has a hard 512 MB
+storage limit and does not include free backups; keep your source PDFs/DOCX files
+somewhere safe. See [Atlas Free cluster limits](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/).
 
-Render Free services do not provide persistent disks. SQLite users, indexed
-documents, and local Qdrant data can disappear when the instance is replaced, so
-the configured demo student is recreated from the environment variables at the
-next startup, but documents may need to be re-ingested. This is suitable for a
-temporary class demo, not durable accounts or data.
+1. Create a MongoDB Atlas **Free (M0)** cluster. Add a database user with a
+   strong unique password and grant only the database access the app needs.
+2. In Atlas Network Access, allow the outbound IP ranges listed for the Render
+   API service's region. Avoid `0.0.0.0/0` where possible: Atlas warns that this
+   grants access from anywhere. Render documents its service IP ranges at
+   [Outbound IP Addresses](https://render.com/docs/outbound-ip-addresses).
+3. Copy the Atlas driver connection string. In the Render **Python API Web
+   Service** environment, set:
+
+   ```text
+   VECTOR_STORE_PROVIDER=atlas
+   MONGODB_URI=<Atlas connection string; keep secret>
+   MONGODB_DATABASE=g62_academic_assistant
+   MONGODB_COLLECTION=academic_chunks
+   EMBEDDING_PROVIDER=gemini
+   GENERATION_PROVIDER=gemini
+   GEMINI_API_KEY=<your Gemini key; keep secret>
+   JWT_SECRET=<random secret of at least 32 bytes>
+   DEMO_ADMIN_USERNAME=<a new admin username>
+   DEMO_ADMIN_PASSWORD=<a unique secret password of at least 16 characters>
+   DEMO_STUDENT_USERNAME=<a student username>
+   DEMO_STUDENT_PASSWORD=<a unique secret password of at least 12 characters>
+   ```
+
+   Enter secret values only in Render's environment settings, not in chat, Git,
+   or the frontend Static Site. The admin/student bootstrap recreates only a
+   missing account after Render replaces its local SQLite file; it never resets
+   a password for an existing account.
+4. Save the environment and deploy the API. Check `/ready`: expect `status: ready`,
+   `durable_store_reachable: true`, and `durable_chunks: 0` before the first upload.
+5. Sign in with the configured admin, then upload the approved syllabi/notes/PYQs
+   through the Faculty Upload screen. Confirm `/ready` shows nonzero matching
+   `qdrant_points` and `durable_chunks` before testing answers. The current local
+   ignored `data/` files and original PDFs are not part of the Render deployment;
+   upload the authorized source files after the durable store is connected.
+6. Set the frontend Static Site API URL and the API CORS origin to the deployed
+   service/origin, then redeploy the frontend if needed.
+
+This free setup persists retrieval chunks and vectors in Atlas while auth users
+and indexing manifests remain in Render's local SQLite file. The demo account
+bootstrap recovers access after restart, but old SQLite user accounts and
+manifest history do not persist. Do not switch the embedding provider/model on
+an existing Atlas index without re-uploading and re-indexing the approved source
+files. `/ready` distinguishes durable Atlas chunks from local manifest counts.
 
 ## Walkthrough
 

@@ -1,5 +1,6 @@
 """Dependency injection providers and pooled runtime lifecycle for FastAPI routes."""
 
+import hashlib
 import inspect
 import threading
 from collections.abc import Callable, Generator
@@ -13,6 +14,8 @@ from fastapi import Depends, HTTPException, status
 from app.config import Settings, get_settings
 from app.generation.factory import create_generation_service, create_llm_client
 from app.generation.service import GroundedGenerationService
+from app.retrieval.atlas_store import AtlasBackedVectorStore
+from app.retrieval.base import VectorStore
 from app.retrieval.bm25 import BM25Retriever
 from app.retrieval.errors import IndexIncompatibilityError
 from app.retrieval.factory import (
@@ -23,7 +26,6 @@ from app.retrieval.factory import (
     create_vector_store,
 )
 from app.retrieval.indexer import IndexPipeline, recover_pending_cleanup
-from app.retrieval.qdrant import QdrantVectorStore
 from app.retrieval.rerank import TermOverlapReranker
 
 _ORIG_CREATE_VECTOR_STORE = create_vector_store
@@ -32,7 +34,7 @@ _ORIG_CREATE_GENERATION_SERVICE = create_generation_service
 
 @dataclass
 class _PooledVectorStore:
-    store: QdrantVectorStore
+    store: VectorStore
     refcount: int = 0
 
 
@@ -51,11 +53,16 @@ def _vector_store_key(settings: Settings) -> tuple[str, str, int] | None:
         if settings.embedding_provider in {"gemini", "fake"}
         else settings.local_embedding_dim
     )
-    return (
-        str(Path(settings.qdrant_path).resolve()),
-        settings.qdrant_collection,
-        dim,
-    )
+    identity = str(Path(settings.qdrant_path).resolve())
+    if settings.vector_store_provider == "atlas" and settings.mongodb_uri is not None:
+        fingerprint = hashlib.sha256(
+            settings.mongodb_uri.get_secret_value().encode("utf-8")
+        ).hexdigest()
+        identity = (
+            f"{identity}|atlas:{fingerprint}:{settings.mongodb_database}:"
+            f"{settings.mongodb_collection}"
+        )
+    return (identity, settings.qdrant_collection, dim)
 
 
 def set_runtime_lifespan(active: bool) -> None:
@@ -78,8 +85,8 @@ def shutdown_runtime_pool() -> None:
                 _VECTOR_STORES.pop(key, None)
 
 
-def _acquire_vector_store(settings: Settings) -> tuple[QdrantVectorStore, Callable[[], None]]:
-    """Borrow a shared thread-safe QdrantVectorStore and release it cleanly on exit."""
+def _acquire_vector_store(settings: Settings) -> tuple[VectorStore, Callable[[], None]]:
+    """Borrow a shared thread-safe vector store and release it cleanly on exit."""
     key = _vector_store_key(settings)
     if key is None or create_vector_store is not _ORIG_CREATE_VECTOR_STORE:
         store = create_vector_store(settings)
@@ -110,7 +117,7 @@ def _acquire_vector_store(settings: Settings) -> tuple[QdrantVectorStore, Callab
     return entry.store, _release
 
 
-def _get_or_build_bm25(settings: Settings, store: QdrantVectorStore) -> BM25Retriever:
+def _get_or_build_bm25(settings: Settings, store: VectorStore) -> BM25Retriever:
     """Return a cached BM25Retriever when lifespan is active, or build one per request."""
     key = _vector_store_key(settings)
     if key is None or not _LIFESPAN_ACTIVE:
@@ -138,6 +145,29 @@ def refresh_runtime_bm25(settings: Settings) -> None:
         chunks = store_entry.store.scroll_chunks()
         for bm25 in targets:
             bm25.index_chunks(chunks)
+
+
+def inspect_index_storage(settings: Settings) -> dict[str, int | bool]:
+    """Read retrieval, durable-store, and SQLite index status through shared stores."""
+    with ExitStack() as stack:
+        vector_store, release_store = _acquire_vector_store(settings)
+        stack.callback(release_store)
+        manifest_store = create_manifest_store(settings)
+        stack.callback(manifest_store.close)
+        durable_count = vector_store.count()
+        durable_connected = True
+        if settings.vector_store_provider == "atlas":
+            if not isinstance(vector_store, AtlasBackedVectorStore):
+                raise RuntimeError("Atlas provider did not create the Atlas-backed vector store")
+            vector_store.check_connection()
+            durable_count = vector_store.durable_count()
+        return {
+            "qdrant_points": vector_store.count(),
+            "durable_chunks": durable_count,
+            "durable_store_reachable": durable_connected,
+            "indexed_documents": len(manifest_store.list_manifests()),
+            "indexed_chunks": manifest_store.count_chunks(),
+        }
 
 
 def get_generation_service(
