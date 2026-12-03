@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 1 December 2026 (Asia/Kolkata).
+Last updated: 3 December 2026 (Asia/Kolkata).
 
 ## Initial inspection
 
@@ -149,17 +149,17 @@ Last updated: 1 December 2026 (Asia/Kolkata).
 
 ## In progress
 
-- Integration PR #1 (`codex/system-integration` -> `main`) is open for review; real-corpus evaluation runs and live Gemini API answer quality benchmarking await reviewed labels and credentials.
+- Integration PR #1 (`codex/system-integration` -> `main`) merged into `main` on 2 December (merge commit `7a72392`). Real-corpus evaluation runs and live Gemini API answer-quality benchmarking await reviewed labels and credentials.
 
 ## Blocked / not verified
 
 - Live browser walkthrough verified local UI rendering at `http://127.0.0.1:5173/` across Login, Faculty Upload, Refusal, and Student Answer flows with zero console errors; real-corpus semantic evaluation metrics and multi-user concurrency load benchmarking remain unrun.
-- GitHub PR #1 (`codex/system-integration` -> `main`) is open under `dppandeydevesh` (`ADMIN`); CI/CodeQL execution on GitHub and merge approval remain pending.
+- CodeQL Advanced run 4 for the PR #1 merge commit completed successfully on GitHub. The combined-status endpoint returned no additional individual status checks for that commit.
 - `TermOverlapReranker` is a heuristic, not a learned cross-encoder; benefit is unverified. Actual prediction collection, the reviewed 100+ question set (including 15+ out-of-scope), comparison results, analytics, and practice generation remain outstanding.
 - Evidence threshold (`0.35`) is an uncalibrated provisional nonzero default; score >= 0 is not enough evidence by itself to justify generation. Only real authorized university materials and reviewed evaluation questions can calibrate it; tests assert gating behavior, not semantic quality.
 - BM25 now runs on a pooled in-memory index inside FastAPI lifespan and reloads chunks from Qdrant upon `/ingest`; real-corpus latency and large-corpus memory behavior remain unbenchmarked.
 - DOCX pagination is logical, not verified physical pagination. OCR can misread unit labels; unresolved headings stay unassigned rather than guessed. Complex PDF layouts and mixed text/image pages require source QA.
-- Recorded test runs passed with upstream PyMuPDF SWIG and Starlette/httpx deprecation warnings. Python 3.11 and CI/Linux/CodeQL runs have not been verified in this session.
+- Recorded test runs passed with upstream PyMuPDF SWIG and Starlette/httpx deprecation warnings. Python 3.11 and CI/Linux runs have not been verified in this session.
 - Real-corpus evaluation and live Gemini verification require authorized team/faculty material and credentials. Synthetic tests do not establish answer quality.
 - Replacement identity uses a display filename plus subject, document type, unit, and year. Distinct source files sharing all these values still collide; keep filenames unique until ingestion carries a separate stable source key.
 
@@ -167,3 +167,13 @@ Last updated: 1 December 2026 (Asia/Kolkata).
 
 - Complete manual browser acceptance using `frontend/README.md`; add authorized syllabus/notes across subjects; prepare and review the evaluation labels/questions; provide local Gemini credentials for provider runs; execute and inspect the comparison matrix, then finalize defence materials.
 - Keep each module explainable, independently reviewable, and accompanied by truthful handoff/test instructions. Keep the work local until publication is explicitly requested.
+
+## Project report preparation - 2 December 2026
+
+- Prepared `output/pdf/G62_RAG_Academic_Assistant_Project_Report.pdf` from the supplied project synopsis, the project report template, and implementation/status records in this repository. The report expands the synopsis into six software-project chapters, diagrams, data design, representative verification scenarios, appendices, and references. It distinguishes proposed scope from implemented features and pending work.
+- Checked all 38 PDF pages for A4 dimensions, extractable content, and replacement characters; rendered and visually reviewed representative cover, front matter, design diagrams, schema, testing/evaluation, and reference pages. No software tests were rerun for this documentation task; test results in the report are historical records from the project status.
+- The declaration and certificate still need group/supervisor review and signatures, and the acknowledgement is marked as a draft. Academic-quality evaluation, provider comparisons, and user-study results remain pending and are not claimed in the report.
+
+## Report publication - 3 December 2026
+
+- Pushed the report and status update on `codex/project-report` and opened PR #2 against `main` for team review. The report has not been merged.
