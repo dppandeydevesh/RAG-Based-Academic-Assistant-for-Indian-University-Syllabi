@@ -177,3 +177,9 @@ Last updated: 3 December 2026 (Asia/Kolkata).
 ## Report publication - 3 December 2026
 
 - Pushed the report and status update on `codex/project-report` and opened PR #2 against `main` for team review. The report has not been merged.
+
+## Render deployment check - 3 December 2026
+
+- Read-only browser checks on 3 December confirmed the frontend URL renders the sign-in page; the backend returned `/health` = `ok`, `/ready` = `ready` with JWT, SQLite, and Qdrant checks passing; and `/subjects` returned all four configured subjects.
+- User-provided Render settings screenshots show the API Web Service on branch `main`, live at commit `33584e9`, with repository-root settings and the API URL `https://rag-based-academic-assistant-for-indian.onrender.com`. The local API-connection edits below are not included in that deployed commit.
+- Added `VITE_API_BASE_URL` support to `frontend/src/api.js` for all four API operations and environment-driven exact-origin CORS support to the FastAPI app (`CORS_ALLOWED_ORIGINS`). The `.env.example` documents this JSON-array setting. These source changes have not been deployed. This check did not verify a cross-origin request from the frontend or a sign-in/query workflow, so end-to-end frontend/API connectivity remains unverified.

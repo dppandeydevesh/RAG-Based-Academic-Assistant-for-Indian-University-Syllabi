@@ -42,6 +42,7 @@ class Settings(BaseSettings):
         "Industrial Management",
         "Cryptography",
     )
+    cors_allowed_origins: tuple[str, ...] = ()
     chunk_size: int = Field(default=450, ge=16, le=4096)
     chunk_overlap: int = Field(default=60, ge=0)
     ocr_enabled: bool = True

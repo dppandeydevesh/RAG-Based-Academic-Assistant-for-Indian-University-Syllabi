@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.deps import get_settings, set_runtime_lifespan
@@ -30,6 +31,13 @@ app = FastAPI(
     version="0.2.0",
     description="Local academic RAG assistant for Indian university syllabi.",
     lifespan=lifespan,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(get_settings().cors_allowed_origins),
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Accept", "Authorization", "Content-Type"],
 )
 
 
