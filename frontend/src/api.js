@@ -1,7 +1,9 @@
 /**
  * API client module for the G62 Academic Assistant.
- * Uses relative paths by default for Vite dev proxy and same-origin production deployment.
+ * Uses relative paths by default and a configured API base URL for separate production hosting.
  */
+
+const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 export class ApiError extends Error {
   constructor(message, { status, detail, data } = {}) {
@@ -94,7 +96,7 @@ async function requestJson(fetchImpl, url, options, { timeoutMs = 45000, signal 
  * Fetch active subjects configured in the assistant.
  * Public endpoint: GET /subjects
  */
-export async function getSubjects({ fetchImpl = globalThis.fetch, baseUrl = '', signal, timeoutMs } = {}) {
+export async function getSubjects({ fetchImpl = globalThis.fetch, baseUrl = API_BASE_URL, signal, timeoutMs } = {}) {
   return requestJson(
     fetchImpl,
     `${baseUrl}/subjects`,
@@ -112,7 +114,7 @@ export async function getSubjects({ fetchImpl = globalThis.fetch, baseUrl = '', 
  * Authenticate with username and password.
  * Public endpoint: POST /auth/login
  */
-export async function login(username, password, { fetchImpl = globalThis.fetch, baseUrl = '', signal, timeoutMs } = {}) {
+export async function login(username, password, { fetchImpl = globalThis.fetch, baseUrl = API_BASE_URL, signal, timeoutMs } = {}) {
   return requestJson(
     fetchImpl,
     `${baseUrl}/auth/login`,
@@ -132,7 +134,7 @@ export async function login(username, password, { fetchImpl = globalThis.fetch, 
  * Submit academic query to grounded RAG pipeline.
  * Protected endpoint: POST /ask (requires Bearer token)
  */
-export async function askQuestion(payload, token, { fetchImpl = globalThis.fetch, baseUrl = '', signal, timeoutMs } = {}) {
+export async function askQuestion(payload, token, { fetchImpl = globalThis.fetch, baseUrl = API_BASE_URL, signal, timeoutMs } = {}) {
   if (!token) {
     throw new ApiError('Authentication token is required for /ask', { status: 401 });
   }
@@ -158,7 +160,7 @@ export async function askQuestion(payload, token, { fetchImpl = globalThis.fetch
  * Protected endpoint: POST /ingest (requires admin Bearer token)
  * formData must contain: file, subject, doc_type, and optional unit, year.
  */
-export async function ingestDocument(formData, token, { fetchImpl = globalThis.fetch, baseUrl = '', signal, timeoutMs = 120000 } = {}) {
+export async function ingestDocument(formData, token, { fetchImpl = globalThis.fetch, baseUrl = API_BASE_URL, signal, timeoutMs = 120000 } = {}) {
   if (!token) {
     throw new ApiError('Authentication token is required for /ingest', { status: 401 });
   }
