@@ -56,8 +56,11 @@ somewhere safe. See [Atlas Free cluster limits](https://www.mongodb.com/docs/atl
    or the frontend Static Site. The admin/student bootstrap recreates only a
    missing account after Render replaces its local SQLite file; it never resets
    a password for an existing account.
-4. Save the environment and deploy the API. Check `/ready`: expect `status: ready`,
-   `durable_store_reachable: true`, and `durable_chunks: 0` before the first upload.
+4. Save the environment and deploy the API. Check `/ready`: expect
+   `storage.vector_store_provider: atlas`, `status: ready`,
+   `checks.durable_store_reachable: true`, and `durable_chunks: 0` before the
+   first upload. Local Qdrant mode is suitable for development but reports
+   `durable_store_reachable: false`.
 5. Sign in with the configured admin, then upload the approved syllabi/notes/PYQs
    through the Faculty Upload screen. Confirm `/ready` shows nonzero matching
    `qdrant_points` and `durable_chunks` before testing answers. The current local
