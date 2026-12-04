@@ -3,6 +3,7 @@
 import logging
 
 from app.config import Settings
+from app.retrieval.atlas_store import AtlasBackedVectorStore
 from app.retrieval.base import EmbeddingClient, VectorStore
 from app.retrieval.bge import BGEEmbeddingClient
 from app.retrieval.bm25 import BM25Retriever
@@ -59,14 +60,33 @@ def create_embedding_client(
     )
 
 
-def create_vector_store(settings: Settings | None = None) -> QdrantVectorStore:
-    """Create the configured local Qdrant vector store."""
+def create_vector_store(settings: Settings | None = None) -> VectorStore:
+    """Create Qdrant locally, or Atlas-backed durable storage with a Qdrant query cache."""
     settings = settings or Settings()
     dim = (
         settings.gemini_embedding_dim
         if settings.embedding_provider in {"gemini", "fake"}
         else settings.local_embedding_dim
     )
+    if settings.vector_store_provider == "atlas":
+        if settings.mongodb_uri is None:
+            raise ValueError("MONGODB_URI is required when VECTOR_STORE_PROVIDER=atlas")
+        return AtlasBackedVectorStore(
+            uri=settings.mongodb_uri.get_secret_value(),
+            database=settings.mongodb_database,
+            collection=settings.mongodb_collection,
+            qdrant_path=settings.qdrant_path,
+            qdrant_collection=settings.qdrant_collection,
+            dimension=dim,
+            embedding_provider=settings.embedding_provider,
+            embedding_model=(
+                "fake-embed-v1"
+                if settings.embedding_provider == "fake"
+                else settings.gemini_embedding_model
+                if settings.embedding_provider == "gemini"
+                else settings.local_embedding_model
+            ),
+        )
     return QdrantVectorStore(
         path=settings.qdrant_path,
         collection_name=settings.qdrant_collection,

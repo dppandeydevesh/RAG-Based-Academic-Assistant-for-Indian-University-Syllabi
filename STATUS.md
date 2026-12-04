@@ -178,8 +178,34 @@ Last updated: 3 December 2026 (Asia/Kolkata).
 
 - Pushed the report and status update on `codex/project-report` and opened PR #2 against `main` for team review. The report has not been merged.
 
+## Presentation materials - 3 December 2026
+
+- Created `output/presentation/G62_Project_Presentation_5_Dec_2026.pptx` (14 slides, editable shapes and speaker notes) and `output/presentation/G62_Team_Study_Guide.md` for the 5 December end-term presentation.
+- The deck distinguishes implemented software from pending source coverage, real-corpus evaluation, threshold calibration, analytics/practice generation, and full hosted sign-in/query verification. It labels the five team assignments as proposed speaking lanes from the synopsis, not verified authorship.
+- The PPTX passed package integrity and layout validation; 14 slide renders were visually reviewed. The deck reuses historical verification counts from this status rather than rerunning software tests.
+- The supplied revised report appears behind the implementation recorded here. The guide asks the team to reconcile those claims with the supervisor before changing any signed hard copy.
+
 ## Render deployment check - 3 December 2026
 
 - Read-only browser checks on 3 December confirmed the frontend URL renders the sign-in page; the backend returned `/health` = `ok`, `/ready` = `ready` with JWT, SQLite, and Qdrant checks passing; and `/subjects` returned all four configured subjects.
-- User-provided Render settings screenshots show the API Web Service on branch `main`, live at commit `33584e9`, with repository-root settings and the API URL `https://rag-based-academic-assistant-for-indian.onrender.com`. The local API-connection edits below are not included in that deployed commit.
-- Added `VITE_API_BASE_URL` support to `frontend/src/api.js` for all four API operations and environment-driven exact-origin CORS support to the FastAPI app (`CORS_ALLOWED_ORIGINS`). The `.env.example` documents this JSON-array setting. These source changes have not been deployed. This check did not verify a cross-origin request from the frontend or a sign-in/query workflow, so end-to-end frontend/API connectivity remains unverified.
+- User-provided Render settings screenshots showed the API Web Service on branch `main`, live at commit `33584e9`, with repository-root settings and API URL `https://rag-based-academic-assistant-for-indian.onrender.com`.
+- PR #3 (`feat: connect frontend to FastAPI origin`) was merged into `main` as `64477ff` on 3 December. GitHub Actions Python and JavaScript/TypeScript analysis checks both passed.
+- The merged code supports the frontend `VITE_API_BASE_URL` and backend exact-origin `CORS_ALLOWED_ORIGINS`, but Render deployment after the merge and frontend-to-API sign-in/query behavior have not been verified. Set `VITE_API_BASE_URL=https://rag-based-academic-assistant-for-indian.onrender.com` on the Static Site and `CORS_ALLOWED_ORIGINS=["https://rag-based-academic-assistant-for-indian-11b2.onrender.com"]` on the API Web Service, then redeploy both services and verify a browser request.
+
+## Render Free demo account follow-up - 3 December 2026
+
+- User selected the Free-tier route after Render showed the Python API Web Service on a Free instance. Shell and persistent disks are unavailable on that plan, so the hosted SQLite account CLI cannot provision a durable login.
+- Added optional `DEMO_STUDENT_*` and `DEMO_ADMIN_*` startup provisioning. Missing accounts are Argon2-hashed and recreated after local SQLite loss; existing passwords are never reset. The admin password must be at least 16 characters.
+- The account-bootstrap change remains local and is not deployed. Add its credentials only to the Render **API** service environment after the updated code is deployed; never commit or share them.
+
+## Hosted retrieval refusal investigation - 3 December 2026
+
+- Investigated the hosted refusal for “What is Agile Manifesto and its four core values?” using the screenshot, current local configuration/index, code paths, and deployment notes. The UI explanation is generic: it displays when the API returns a refusal; retrieval refuses when it has no eligible chunks.
+- Read-only local `academic-index status` reported 19 document manifests and 99 Qdrant chunks. Six manifests are Agile Software Development PYQs. BM25 locally returns three Agile hits for the query; the leading source is `agile_end_term_2025_26_odd.pdf`, page 1. The local dense-only CLI scores were below the configured `0.35` threshold, so the matching local path relies on the hybrid BM25 channel.
+- The matching Agile PYQ pages contain the exam question asking for the Agile values, not the values as answer-bearing source material. Do not treat the local hit as proof that the answer is grounded.
+- The current local `.env` resolves to `EMBEDDING_PROVIDER=fake` and `GENERATION_PROVIDER=fake`; `FakeLLMClient` only quotes retrieved text. If a previous local process appeared to generate a factual answer, its process/configuration differed from the current checkout, or it answered beyond retrieved evidence.
+- The local `data/` directory, including `data/qdrant` and `data/metadata.sqlite3`, is Git-ignored. Render Free has no persistent disk per `docs/demo.md`. Therefore the hosted process does not inherit localhost's 99-chunk index and can lose uploaded/indexed documents on instance replacement. This is the strongest supported cause of the live refusal; the remote vector count was not directly inspectable in this session.
+- Implemented a zero-cost Atlas persistence option while retaining local Qdrant search and BM25: each chunk, provenance payload, and embedding vector is written to Atlas before the local cache; Qdrant is cleared and rebuilt from Atlas on first startup use. `/ready` now reports durable Atlas chunk count and requires Atlas reachability when that provider is selected.
+- The Atlas adapter validates persisted embedding provider/model/dimension and fails clearly on mismatch. `docs/demo.md` and `.env.example` describe the Free (M0) setup. Atlas M0 currently has a hard 512 MB cap; source documents still need uploading through the admin UI after deployment.
+- Added `pymongo[srv]` and resolved `uv.lock` with PyMongo 4.20.2 and dnspython 2.9.2. `make lint` and `git diff --check` pass; software tests were not run. Atlas connectivity/restart behavior remains unverified because no Atlas cluster credentials were supplied. No Atlas cluster, Render environment, service plan, or deployment was changed. The project is not yet live on Atlas.
+- SQLite authentication and document manifests remain ephemeral on Render Free. Bootstrap credentials recover demo accounts; manifests/history do not survive replacement. The strongest root-cause fix for hosted retrieval is prepared locally but still requires publication, API environment setup, uploading authorized source files, and post-restart verification.

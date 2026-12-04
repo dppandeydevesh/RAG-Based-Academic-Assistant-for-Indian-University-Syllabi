@@ -28,9 +28,7 @@ def ensure_demo_student(settings: Settings) -> None:
         existing_user = store.get_user(username)
         if existing_user is not None:
             if existing_user.role is not UserRole.STUDENT:
-                raise RuntimeError(
-                    "DEMO_STUDENT_USERNAME already belongs to a non-student account"
-                )
+                raise RuntimeError("DEMO_STUDENT_USERNAME already belongs to a non-student account")
             return
 
         password_hash = hash_password(configured_password.get_secret_value())
@@ -43,5 +41,33 @@ def ensure_demo_student(settings: Settings) -> None:
                 raise
             return
         logger.info("Configured demo student account is ready.")
+    finally:
+        store.close()
+
+
+def ensure_demo_admin(settings: Settings) -> None:
+    """Create the configured admin only when absent, to support shell-free free hosting."""
+    username = settings.demo_admin_username
+    configured_password = settings.demo_admin_password
+    if username is None or configured_password is None:
+        return
+
+    store = UserStore(settings.sqlite_path)
+    try:
+        existing_user = store.get_user(username)
+        if existing_user is not None:
+            if existing_user.role is not UserRole.ADMIN:
+                raise RuntimeError("DEMO_ADMIN_USERNAME already belongs to a non-admin account")
+            return
+
+        password_hash = hash_password(configured_password.get_secret_value())
+        try:
+            store.create_user(username, password_hash, UserRole.ADMIN)
+        except UserAlreadyExistsError:
+            raced_user = store.get_user(username)
+            if raced_user is None or raced_user.role is not UserRole.ADMIN:
+                raise
+            return
+        logger.info("Configured demo admin account is ready.")
     finally:
         store.close()

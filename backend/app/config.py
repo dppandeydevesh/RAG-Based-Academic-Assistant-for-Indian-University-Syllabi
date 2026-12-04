@@ -1,5 +1,6 @@
 """Validated, environment-driven configuration for the ingestion milestone."""
 
+import os
 from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
@@ -55,6 +56,8 @@ class Settings(BaseSettings):
     max_ocr_pixels: int = Field(default=25_000_000, ge=1)
     max_docx_uncompressed_mb: int = Field(default=100, ge=1, le=500)
     max_docx_members: int = Field(default=2000, ge=1)
+    persistent_data_dir: Path | None = None
+    require_persistent_storage: bool = False
     cache_dir: Path = ROOT / "data/cache/ingestion"
     gemini_api_key: str | None = None
     embedding_provider: str = Field(default="gemini", pattern=r"^(gemini|bge|fake)$")
@@ -68,6 +71,10 @@ class Settings(BaseSettings):
     embedding_max_retries: int = Field(default=3, ge=0, le=10)
     qdrant_path: Path = ROOT / "data/qdrant"
     qdrant_collection: str = "academic_chunks"
+    vector_store_provider: str = Field(default="qdrant", pattern=r"^(qdrant|atlas)$")
+    mongodb_uri: SecretStr | None = None
+    mongodb_database: str = "g62_academic_assistant"
+    mongodb_collection: str = "academic_chunks"
     sqlite_path: Path = ROOT / "data/metadata.sqlite3"
     retrieval_top_k: int = Field(default=5, ge=1, le=50)
     retrieval_rrf_k: int = Field(default=60, ge=1, le=1000)
@@ -91,6 +98,8 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = Field(default=60, ge=1, le=10080)
     demo_student_username: str | None = Field(default=None, min_length=1, max_length=100)
     demo_student_password: SecretStr | None = None
+    demo_admin_username: str | None = Field(default=None, min_length=1, max_length=100)
+    demo_admin_password: SecretStr | None = None
 
     @field_validator("subjects")
     @classmethod
@@ -114,10 +123,18 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET must contain at least 32 UTF-8 bytes")
         return stripped if stripped else None
 
-    @field_validator("cache_dir", "embedding_cache_dir", "qdrant_path", "sqlite_path")
+    @field_validator(
+        "cache_dir",
+        "embedding_cache_dir",
+        "qdrant_path",
+        "sqlite_path",
+        "persistent_data_dir",
+    )
     @classmethod
-    def resolve_paths(cls, value: Path) -> Path:
+    def resolve_paths(cls, value: Path | None) -> Path | None:
         """Resolve relative storage paths against the repository, not the shell cwd."""
+        if value is None:
+            return None
         return value if value.is_absolute() else ROOT / value
 
     @model_validator(mode="after")
@@ -128,17 +145,55 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def validate_vector_store(self) -> "Settings":
+        """Require Atlas connection details when Atlas is selected for durable storage."""
+        if self.vector_store_provider == "atlas" and self.mongodb_uri is None:
+            raise ValueError("MONGODB_URI is required when VECTOR_STORE_PROVIDER=atlas")
+        return self
+
+    @model_validator(mode="after")
     def validate_demo_student(self) -> "Settings":
         """Require both demo student credentials and a nontrivial password together."""
         if (self.demo_student_username is None) != (self.demo_student_password is None):
-            raise ValueError(
-                "DEMO_STUDENT_USERNAME and DEMO_STUDENT_PASSWORD must be set together"
-            )
+            raise ValueError("DEMO_STUDENT_USERNAME and DEMO_STUDENT_PASSWORD must be set together")
         if (
             self.demo_student_password is not None
             and len(self.demo_student_password.get_secret_value()) < 12
         ):
             raise ValueError("DEMO_STUDENT_PASSWORD must be at least 12 characters long")
+        return self
+
+    @model_validator(mode="after")
+    def validate_demo_admin(self) -> "Settings":
+        """Require complete, strong credentials for optional admin account provisioning."""
+        if (self.demo_admin_username is None) != (self.demo_admin_password is None):
+            raise ValueError("DEMO_ADMIN_USERNAME and DEMO_ADMIN_PASSWORD must be set together")
+        if (
+            self.demo_admin_password is not None
+            and len(self.demo_admin_password.get_secret_value()) < 16
+        ):
+            raise ValueError("DEMO_ADMIN_PASSWORD must be at least 16 characters long")
+        return self
+
+    @model_validator(mode="after")
+    def validate_persistent_storage(self) -> "Settings":
+        """Fail startup rather than silently using ephemeral paths for required data."""
+        if not self.require_persistent_storage:
+            return self
+
+        data_dir = self.persistent_data_dir
+        if data_dir is None:
+            raise ValueError("PERSISTENT_DATA_DIR is required when REQUIRE_PERSISTENT_STORAGE=true")
+        resolved_root = data_dir.resolve()
+        if not resolved_root.is_dir() or not os.path.ismount(resolved_root):
+            raise ValueError(f"PERSISTENT_DATA_DIR '{resolved_root}' is not an active mounted disk")
+
+        for name, path in (("QDRANT_PATH", self.qdrant_path), ("SQLITE_PATH", self.sqlite_path)):
+            if not path.resolve().is_relative_to(resolved_root):
+                raise ValueError(
+                    f"{name} must be located under PERSISTENT_DATA_DIR '{resolved_root}' "
+                    "when persistent storage is required"
+                )
         return self
 
 
