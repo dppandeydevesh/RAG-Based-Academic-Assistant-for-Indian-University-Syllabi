@@ -209,3 +209,10 @@ Last updated: 3 December 2026 (Asia/Kolkata).
 - The Atlas adapter validates persisted embedding provider/model/dimension and fails clearly on mismatch. `docs/demo.md` and `.env.example` describe the Free (M0) setup. Atlas M0 currently has a hard 512 MB cap; source documents still need uploading through the admin UI after deployment.
 - Added `pymongo[srv]` and resolved `uv.lock` with PyMongo 4.20.2 and dnspython 2.9.2. `make lint` and `git diff --check` pass; software tests were not run. Atlas connectivity/restart behavior remains unverified because no Atlas cluster credentials were supplied. No Atlas cluster, Render environment, service plan, or deployment was changed. The project is not yet live on Atlas.
 - SQLite authentication and document manifests remain ephemeral on Render Free. Bootstrap credentials recover demo accounts; manifests/history do not survive replacement. The strongest root-cause fix for hosted retrieval is prepared locally but still requires publication, API environment setup, uploading authorized source files, and post-restart verification.
+
+## Atlas Free deployment verification - 4 December 2026
+
+- PR #6 merged into `main` as `06aa56cfe20d0fe475f8cddde064cb114e20ed36`. The post-merge CodeQL Advanced run completed successfully.
+- Read-only live checks returned `/health` = `ok`, `/subjects` = all four configured subjects, frontend HTTP 200, and login CORS preflight HTTP 200 with the expected frontend origin. Post-merge CodeQL succeeded.
+- Correction: `/ready` returned `durable_store_reachable=true`, but that field was incorrectly true for local Qdrant. The check did not prove Atlas connectivity. The supplied Atlas screenshot shows the selected project has no cluster. Update `/ready` to report the configured vector-store provider and mark local Qdrant as non-durable.
+- The live API deployment is available, but Atlas cluster connectivity, admin login, ingestion, answer/citation behavior, persistence after a Render restart, and a nonempty durable index remain unverified. Do not upload source documents until Atlas is configured. No secrets were accessed or changed in this session.

@@ -76,7 +76,7 @@ def ready(settings: Annotated[Settings, Depends(get_settings)]) -> JSONResponse:
         "qdrant_path_exists": False,
         "index_metadata_reachable": False,
         "qdrant_reachable": False,
-        "durable_store_reachable": settings.vector_store_provider != "atlas",
+        "durable_store_reachable": False,
     }
     index = {
         "qdrant_points": 0,
@@ -118,13 +118,20 @@ def ready(settings: Annotated[Settings, Depends(get_settings)]) -> JSONResponse:
         else "empty"
     )
 
-    is_ready = all(checks.values())
+    # Local Qdrant is valid for development but must not be reported as durable.
+    readiness_checks = {
+        key: value
+        for key, value in checks.items()
+        if key != "durable_store_reachable" or settings.vector_store_provider == "atlas"
+    }
+    is_ready = all(readiness_checks.values())
     return JSONResponse(
         status_code=status.HTTP_200_OK if is_ready else status.HTTP_503_SERVICE_UNAVAILABLE,
         content={
             "status": "ready" if is_ready else "not_ready",
             "checks": checks,
             "storage": {
+                "vector_store_provider": settings.vector_store_provider,
                 "persistent_required": settings.require_persistent_storage,
                 "persistent_mount_active": mounted,
             },
