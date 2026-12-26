@@ -39,7 +39,7 @@ test('citations render the provenance contract without requiring retrieval score
   assert.match(html, /Unit not assigned/);
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /id="src-1"/);
-  assert.doesNotMatch(html, /<script>|RRF Score|Dense Score|BM25 Score|Section Break/);
+  assert.doesNotMatch(html, /<script>|RRF Score|Dense Score|BM25 Score|Section Break/i);
 });
 
 test('admin upload selects an available subject for the upload form', () => {
