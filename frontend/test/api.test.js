@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSubjects, login, askQuestion, ingestDocument, ApiError } from '../src/api.js';
+import {
+  getSubjects,
+  login,
+  askQuestion,
+  ingestDocument,
+  retryWhileWaking,
+  ApiError,
+} from '../src/api.js';
 import { getSession, saveSession, clearSession, isSessionExpired } from '../src/session.js';
 
 test('getSubjects: fetches active subjects without auth header', async () => {
@@ -323,4 +330,118 @@ test('getSubjects: surfaces actionable error on truncated non-JSON 200 payload',
     async () => getSubjects({ fetchImpl: mockFetch }),
     (err) => err instanceof ApiError && err.status === 200 && /non-JSON/.test(err.message)
   );
+});
+
+const sleepingFetch = (_url, { signal }) =>
+  new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+  });
+
+const okFetch = async () => ({ ok: true, status: 200, json: async () => ({ subjects: ['A'] }) });
+
+test('requests: a timeout is reported instead of looking like a cancelled request', async () => {
+  await assert.rejects(
+    askQuestion({ query: 'q' }, 'token', { fetchImpl: sleepingFetch, timeoutMs: 5 }),
+    (err) => err instanceof ApiError && err.unreachable && /took too long/.test(err.message)
+  );
+  await assert.rejects(
+    ingestDocument(new FormData(), 'token', { fetchImpl: sleepingFetch, timeoutMs: 5 }),
+    (err) => err instanceof ApiError && /will not be added twice/.test(err.message)
+  );
+});
+
+test('requests: a timeout while reading the reply is still a timeout', async () => {
+  const fetchImpl = async (url, options) => ({
+    ok: true,
+    status: 200,
+    json: () => sleepingFetch(url, options),
+  });
+  await assert.rejects(getSubjects({ fetchImpl, timeoutMs: 5 }), /took too long/);
+});
+
+test('requests: a cancel by the page stays an AbortError', async () => {
+  const controller = new AbortController();
+  const pending = getSubjects({ fetchImpl: sleepingFetch, signal: controller.signal });
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+});
+
+test('requests: only failures without an app reply count as unreachable', async () => {
+  const reply = (status, body) => async () => ({
+    ok: false,
+    status,
+    json: async () => {
+      if (!body) throw new SyntaxError('not JSON');
+      return body;
+    },
+  });
+  const failure = (fetchImpl) => getSubjects({ fetchImpl }).catch((err) => err);
+  const offline = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+
+  assert.equal((await failure(offline)).unreachable, true);
+  assert.equal((await failure(reply(502))).unreachable, true);
+  const busy = await failure(reply(503, { detail: 'The assistant is busy.' }));
+  assert.equal(busy.unreachable, false);
+  assert.equal(busy.message, 'The assistant is busy.');
+  assert.equal((await failure(reply(500))).unreachable, false);
+});
+
+test('retryWhileWaking: retries an unreachable server and notifies once', async () => {
+  let calls = 0;
+  let notices = 0;
+  const fetchImpl = async (...args) => {
+    calls += 1;
+    if (calls < 3) throw new TypeError('Failed to fetch');
+    return okFetch(...args);
+  };
+  const result = await retryWhileWaking(() => getSubjects({ fetchImpl }), {
+    onWaking: () => (notices += 1),
+    retryDelayMs: 1,
+  });
+  assert.deepEqual(result.subjects, ['A']);
+  assert.equal(calls, 3);
+  assert.equal(notices, 1);
+});
+
+test('retryWhileWaking: never repeats a wrong password and stops at the deadline', async () => {
+  let calls = 0;
+  const wrongPassword = async () => {
+    calls += 1;
+    return { ok: false, status: 401, json: async () => ({ detail: 'Invalid username or password.' }) };
+  };
+  await assert.rejects(
+    retryWhileWaking(() => login('a', 'b', { fetchImpl: wrongPassword })),
+    /Invalid username or password/
+  );
+  assert.equal(calls, 1);
+
+  const down = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await assert.rejects(
+    retryWhileWaking(() => getSubjects({ fetchImpl: down }), { retryDelayMs: 2, giveUpAfterMs: 10 }),
+    /Could not reach the server/
+  );
+});
+
+test('retryWhileWaking: a slow reply shows the notice, and a cancel stops the retries', async () => {
+  let notices = 0;
+  await retryWhileWaking(() => new Promise((resolve) => setTimeout(resolve, 20)), {
+    onWaking: () => (notices += 1),
+    slowAfterMs: 1,
+  });
+  assert.equal(notices, 1);
+
+  const controller = new AbortController();
+  const down = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  const pending = retryWhileWaking(() => getSubjects({ fetchImpl: down, signal: controller.signal }), {
+    signal: controller.signal,
+    retryDelayMs: 60000,
+  });
+  setTimeout(() => controller.abort(), 5);
+  await assert.rejects(pending, { name: 'AbortError' });
 });

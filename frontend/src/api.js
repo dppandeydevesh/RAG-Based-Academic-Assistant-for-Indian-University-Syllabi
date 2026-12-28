@@ -6,14 +6,25 @@
 const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 export class ApiError extends Error {
-  constructor(message, { status, detail, data } = {}) {
+  constructor(message, { status, detail, data, unreachable = false } = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.detail = detail;
     this.data = data;
+    // True when no usable reply arrived, for example while free hosting wakes up.
+    this.unreachable = unreachable;
   }
 }
+
+const TIMEOUT_MESSAGE =
+  'The server took too long to respond. It may be waking up. Please try again in a minute.';
+const NETWORK_MESSAGE =
+  'Could not reach the server. Check your internet connection, or try again in a minute.';
+const UPLOAD_TIMEOUT_MESSAGE =
+  'The upload took too long to confirm, and may still be processing. Wait a minute, then ' +
+  'upload the same file again. It will not be added twice.';
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
 
 /**
  * Extract an actionable server error message from JSON response or fallback.
@@ -44,7 +55,13 @@ async function extractErrorMessage(response) {
   }
 }
 
-async function requestJson(fetchImpl, url, options, { timeoutMs = 45000, signal } = {}) {
+async function requestJson(
+  fetchImpl,
+  url,
+  options,
+  { timeoutMs = 45000, timeoutMessage = TIMEOUT_MESSAGE, signal } = {}
+) {
+  let timedOut = false;
   let controller = null;
   let timer = null;
   let onAbort = null;
@@ -60,7 +77,10 @@ async function requestJson(fetchImpl, url, options, { timeoutMs = 45000, signal 
         signal.addEventListener('abort', onAbort, { once: true });
       }
     }
-    timer = setTimeout(() => controller.abort(), timeoutMs);
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
     requestSignal = controller.signal;
   }
 
@@ -72,23 +92,85 @@ async function requestJson(fetchImpl, url, options, { timeoutMs = 45000, signal 
 
     if (!response.ok) {
       const { message, detail, data } = await extractErrorMessage(response);
-      throw new ApiError(message, { status: response.status, detail, data });
+      // The app explains its own errors; a gateway page without detail comes from the host.
+      const fromHost = GATEWAY_STATUSES.has(response.status) && !detail;
+      throw new ApiError(fromHost ? TIMEOUT_MESSAGE : message, {
+        status: response.status,
+        detail,
+        data,
+        unreachable: fromHost,
+      });
     }
 
     try {
       return await response.json();
-    } catch {
+    } catch (err) {
+      if (requestSignal?.aborted) throw err;
       throw new ApiError('Server returned an unexpected non-JSON response.', {
         status: response.status,
         detail: null,
         data: null,
       });
     }
+  } catch (err) {
+    // Only a caller's own abort stays an AbortError, which views ignore.
+    if (err instanceof ApiError || signal?.aborted) throw err;
+    if (timedOut) throw new ApiError(timeoutMessage, { unreachable: true });
+    if (err instanceof TypeError) throw new ApiError(NETWORK_MESSAGE, { unreachable: true });
+    throw err;
   } finally {
     if (timer !== null) clearTimeout(timer);
     if (signal && onAbort) {
       signal.removeEventListener('abort', onAbort);
     }
+  }
+}
+
+function wait(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Repeat a request until a sleeping server answers or the time runs out.
+ * Use it only for requests that are safe to send twice.
+ * onWaking runs once, when the reply is slow or an attempt could not reach the server.
+ */
+export async function retryWhileWaking(
+  send,
+  { signal, onWaking, slowAfterMs = 4000, retryDelayMs = 3000, giveUpAfterMs = 90000 } = {}
+) {
+  let notified = false;
+  const notify = () => {
+    if (notified || signal?.aborted) return;
+    notified = true;
+    onWaking?.();
+  };
+  const slowTimer = setTimeout(notify, slowAfterMs);
+  const deadline = Date.now() + giveUpAfterMs;
+  try {
+    for (;;) {
+      try {
+        return await send();
+      } catch (err) {
+        const offline = globalThis.navigator?.onLine === false;
+        const canRetry = err instanceof ApiError && err.unreachable && !offline;
+        if (!canRetry || Date.now() + retryDelayMs >= deadline) throw err;
+        notify();
+        await wait(retryDelayMs, signal);
+      }
+    }
+  } finally {
+    clearTimeout(slowTimer);
   }
 }
 
@@ -177,6 +259,6 @@ export async function ingestDocument(formData, token, { fetchImpl = globalThis.f
       },
       body: formData,
     },
-    { signal, timeoutMs }
+    { signal, timeoutMs, timeoutMessage: UPLOAD_TIMEOUT_MESSAGE }
   );
 }

@@ -26,6 +26,7 @@ from app.retrieval.factory import (
     create_vector_store,
 )
 from app.retrieval.indexer import IndexPipeline, recover_pending_cleanup
+from app.retrieval.manifest import DurableManifestSource
 from app.retrieval.rerank import TermOverlapReranker
 
 _ORIG_CREATE_VECTOR_STORE = create_vector_store
@@ -162,12 +163,18 @@ def inspect_index_storage(settings: Settings) -> dict[str, int | bool]:
             vector_store.check_connection()
             durable_count = vector_store.durable_count()
             durable_connected = True
+        # Local records are only filled in by the first question or upload after a restart.
+        manifests = (
+            list(vector_store.manifests().values())
+            if isinstance(vector_store, DurableManifestSource)
+            else manifest_store.list_manifests()
+        )
         return {
             "qdrant_points": vector_store.count(),
             "durable_chunks": durable_count,
             "durable_store_reachable": durable_connected,
-            "indexed_documents": len(manifest_store.list_manifests()),
-            "indexed_chunks": manifest_store.count_chunks(),
+            "indexed_documents": len(manifests),
+            "indexed_chunks": sum(m.chunk_count for m in manifests if m.status == "indexed"),
         }
 
 

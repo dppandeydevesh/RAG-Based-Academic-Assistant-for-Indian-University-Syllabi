@@ -172,3 +172,11 @@ test('App renders clean footer and semantic landmarks when authenticated', () =>
   assert.match(html, /<header[^>]*>[\s\S]*<\/header>\s*<main[^>]*>[\s\S]*<\/main>\s*<footer[^>]*>/);
   assert.doesNotMatch(html, /Group G62|Target Submission|Major Project/);
 });
+
+test('LoginView explains a waking server without showing an error', () => {
+  const html = render(LoginView, { onLogin: () => {}, loading: true, wakingUp: true });
+  assert.match(html, /The server is waking up/);
+  assert.match(html, /signed in automatically/);
+  assert.doesNotMatch(html, /alert-error/);
+  assert.doesNotMatch(render(LoginView, { onLogin: () => {} }), /waking up/);
+});

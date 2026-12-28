@@ -391,3 +391,16 @@ def test_atlas_cache_paths_ignore_credentials_but_not_the_database(settings, atl
     assert settings.index_manifest_path == settings.sqlite_path
     assert atlas.index_qdrant_path == rotated.index_qdrant_path != settings.qdrant_path
     assert atlas.index_manifest_path not in {other.index_manifest_path, settings.sqlite_path}
+
+
+def test_readiness_counts_documents_before_the_first_question(
+    atlas, collection, start, make_ingestion_result
+):
+    start(atlas).index(make_ingestion_result(["one", "two"]))
+    start(atlas).close()
+    wipe_local_disk(atlas)
+
+    status = deps.inspect_index_storage(atlas)
+
+    assert status["indexed_documents"] == 1
+    assert status["indexed_chunks"] == status["durable_chunks"] == 2
