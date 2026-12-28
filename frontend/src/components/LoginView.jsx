@@ -4,7 +4,7 @@ import React, { useState } from 'react';
  * Editorial split sign-in screen for students and faculty.
  * Passwords are submitted via JSON to POST /auth/login and never persisted locally.
  */
-export function LoginView({ onLogin, loading, error, authNotice }) {
+export function LoginView({ onLogin, loading, error, authNotice, wakingUp = false }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -73,6 +73,14 @@ export function LoginView({ onLogin, loading, error, authNotice }) {
             {authNotice && (
               <div className="alert alert-warning" role="alert">
                 {authNotice}
+              </div>
+            )}
+
+            {wakingUp && (
+              <div className="alert alert-warning" role="status">
+                {loading
+                  ? 'The server is waking up. This can take about a minute. Keep this page open and you will be signed in automatically.'
+                  : 'The server is waking up. This can take about a minute. You can sign in now and wait.'}
               </div>
             )}
 

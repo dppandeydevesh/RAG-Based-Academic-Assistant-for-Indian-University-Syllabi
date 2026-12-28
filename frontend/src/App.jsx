@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { getSubjects, login, ApiError } from './api.js';
+import { getSubjects, login, retryWhileWaking, ApiError } from './api.js';
 import { getSession, saveSession, clearSession } from './session.js';
 import { Header } from './components/Header.jsx';
 import { LoginView } from './components/LoginView.jsx';
@@ -12,7 +12,9 @@ export function App({ initialSession } = {}) {
   const [subjects, setSubjects] = useState([]);
   const [subjectsLoading, setSubjectsLoading] = useState(false);
   const [subjectsError, setSubjectsError] = useState(null);
+  const [subjectsWaking, setSubjectsWaking] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
+  const [loginWaking, setLoginWaking] = useState(false);
   const [loginError, setLoginError] = useState(null);
   const [authNotice, setAuthNotice] = useState(null);
 
@@ -20,7 +22,10 @@ export function App({ initialSession } = {}) {
     setSubjectsLoading(true);
     setSubjectsError(null);
     try {
-      const data = await getSubjects({ signal });
+      const data = await retryWhileWaking(() => getSubjects({ signal }), {
+        signal,
+        onWaking: () => setSubjectsWaking(true),
+      });
       setSubjects(data.subjects || []);
     } catch (err) {
       if (err?.name === 'AbortError') return;
@@ -28,6 +33,7 @@ export function App({ initialSession } = {}) {
     } finally {
       if (!signal?.aborted) {
         setSubjectsLoading(false);
+        setSubjectsWaking(false);
       }
     }
   }, []);
@@ -43,7 +49,9 @@ export function App({ initialSession } = {}) {
     setLoginError(null);
     setAuthNotice(null);
     try {
-      const res = await login(username, password);
+      const res = await retryWhileWaking(() => login(username, password), {
+        onWaking: () => setLoginWaking(true),
+      });
       const newSession = {
         token: res.access_token,
         role: res.role,
@@ -57,10 +65,11 @@ export function App({ initialSession } = {}) {
       if (err instanceof ApiError) {
         setLoginError(err.detail || err.message || 'Invalid username or password.');
       } else {
-        setLoginError('Could not connect to authentication service.');
+        setLoginError('Sign-in failed unexpectedly. Please refresh the page and try again.');
       }
     } finally {
       setLoginLoading(false);
+      setLoginWaking(false);
     }
   };
 
@@ -87,6 +96,7 @@ export function App({ initialSession } = {}) {
         <LoginView
           onLogin={handleLogin}
           loading={loginLoading}
+          wakingUp={loginWaking || subjectsWaking}
           error={loginError}
           authNotice={authNotice}
         />
@@ -113,7 +123,9 @@ export function App({ initialSession } = {}) {
 
           {subjectsLoading && (
             <p className="subjects-status" role="status">
-              Loading course subjects...
+              {subjectsWaking
+                ? 'The server is waking up. This can take about a minute.'
+                : 'Loading course subjects...'}
             </p>
           )}
 
