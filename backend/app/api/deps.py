@@ -199,7 +199,8 @@ def get_generation_service(
                 model=embedding_client.model_name,
                 dimension=embedding_client.dimension,
             )
-            recover_pending_cleanup(manifest_store, vector_store)
+            if recover_pending_cleanup(manifest_store, vector_store):
+                refresh_runtime_bm25(settings)
         except IndexIncompatibilityError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -237,6 +238,13 @@ def get_index_pipeline(
         stack.callback(release_store)
         manifest_store = create_manifest_store(settings)
         stack.callback(manifest_store.close)
+        manifest_store.check_index_compatibility(
+            provider=embedding_client.provider,
+            model=embedding_client.model_name,
+            dimension=embedding_client.dimension,
+        )
+        if recover_pending_cleanup(manifest_store, vector_store):
+            refresh_runtime_bm25(settings)
         yield IndexPipeline(vector_store, manifest_store, embedding_client)
 
 

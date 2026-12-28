@@ -76,12 +76,16 @@ somewhere safe. See [Atlas Free cluster limits](https://www.mongodb.com/docs/atl
 6. Set the frontend Static Site API URL and the API CORS origin to the deployed
    service/origin, then redeploy the frontend if needed.
 
-This free setup persists retrieval chunks and vectors in Atlas while auth users
-and indexing manifests remain in Render's local SQLite file. The demo account
-bootstrap recovers access after restart, but old SQLite user accounts and
-manifest history do not persist. Do not switch the embedding provider/model on
+This free setup persists retrieval chunks, vectors, and document records in Atlas.
+Uploading a new version of a file (same filename, subject, type, unit, and year)
+replaces the old one, even after a restart. If the startup log says that Atlas
+holds more than one version of a file, upload the current version again; the app
+cannot tell which older copy is newer. Auth users remain in Render's local SQLite
+file. The demo account bootstrap recovers access after restart, but other user
+accounts do not persist. Atlas mode keeps its local cache in separate
+`-atlas-<id>` files, so it never changes the index used by local Qdrant mode. Do not switch the embedding provider/model on
 an existing Atlas index without re-uploading and re-indexing the approved source
-files. `/ready` distinguishes durable Atlas chunks from local manifest counts.
+files. `/ready` reports Atlas chunks and document counts separately.
 
 ## Walkthrough
 

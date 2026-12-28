@@ -107,7 +107,7 @@ def ready(settings: Annotated[Settings, Depends(get_settings)]) -> JSONResponse:
         checks["qdrant_reachable"] = True
         checks["durable_store_reachable"] = bool(index["durable_store_reachable"])
         checks["qdrant_path_exists"] = (
-            settings.qdrant_path == ":memory:" or settings.qdrant_path.exists()
+            settings.qdrant_path == ":memory:" or settings.index_qdrant_path.exists()
         )
         checks["index_metadata_reachable"] = True
     except Exception:

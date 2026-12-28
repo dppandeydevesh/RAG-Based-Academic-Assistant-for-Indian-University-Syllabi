@@ -1,5 +1,6 @@
 """Validated, environment-driven configuration for the ingestion milestone."""
 
+import hashlib
 import os
 from collections.abc import Sequence
 from functools import lru_cache
@@ -142,6 +143,38 @@ class Settings(BaseSettings):
         if value is None:
             return None
         return value if value.is_absolute() else ROOT / value
+
+    @property
+    def embedding_identity(self) -> tuple[str, str, int]:
+        """Return the provider, model, and dimension that index vectors must share."""
+        if self.embedding_provider == "bge":
+            return ("bge", self.local_embedding_model, self.local_embedding_dim)
+        model = (
+            "fake-embed-v1" if self.embedding_provider == "fake" else self.gemini_embedding_model
+        )
+        return (self.embedding_provider, model, self.gemini_embedding_dim)
+
+    def _index_file(self, path: Path) -> Path:
+        """Keep the Atlas cache apart from local index files, which have no other copy."""
+        if self.vector_store_provider != "atlas" or self.mongodb_uri is None:
+            return path
+        if str(path) == ":memory:":
+            return path
+        # Leave credentials out, so rotating the password keeps the same cache.
+        address = self.mongodb_uri.get_secret_value().rpartition("@")[2]
+        identity = (address, self.mongodb_database, self.mongodb_collection)
+        digest = hashlib.sha256(repr((identity, self.embedding_identity)).encode()).hexdigest()
+        return path.with_name(f"{path.stem}-atlas-{digest[:12]}{path.suffix}")
+
+    @property
+    def index_qdrant_path(self) -> Path:
+        """Where the active provider keeps its Qdrant files."""
+        return self._index_file(self.qdrant_path)
+
+    @property
+    def index_manifest_path(self) -> Path:
+        """Where the active provider keeps its document records."""
+        return self._index_file(self.sqlite_path)
 
     @model_validator(mode="after")
     def validate_overlap(self) -> "Settings":
