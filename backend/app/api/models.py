@@ -39,7 +39,7 @@ class AskRequest(BaseModel):
     top_k: int | None = Field(
         default=None,
         ge=1,
-        le=50,
+        le=10,
         description="Optional override for maximum retrieved passages.",
     )
     score_threshold: float | None = Field(

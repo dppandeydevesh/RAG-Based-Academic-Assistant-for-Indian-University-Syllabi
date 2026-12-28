@@ -24,6 +24,7 @@ class VectorFilter(BaseModel):
     subject: str | None = None
     allowed_subjects: tuple[str, ...] | None = None
     doc_type: DocumentType | None = None
+    exclude_doc_types: tuple[DocumentType, ...] = ()
     unit: int | None = Field(default=None, ge=1, le=99)
     year: int | None = Field(default=None, ge=1900, le=2200)
     source_file: str | None = None

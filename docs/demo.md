@@ -56,6 +56,13 @@ somewhere safe. See [Atlas Free cluster limits](https://www.mongodb.com/docs/atl
    or the frontend Static Site. The admin/student bootstrap recreates only a
    missing account after Render replaces its local SQLite file; it never resets
    a password for an existing account.
+   Sign-in, question, and request-size limits are on by default; see the abuse
+   limits in `.env.example`. The daily question limit applies per account, so
+   everyone sharing the demo student login shares it. Behind Render's proxy,
+   sign-ins are limited per username only, unless `CLIENT_IP_HEADER` names a
+   header that the proxy always overwrites. Render does not document one:
+   `CF-Connecting-IP` is reported to work, but confirm it before relying on it.
+   Counters reset when the service restarts, and assume a single worker.
 4. Save the environment and deploy the API. Check `/ready`: expect
    `storage.vector_store_provider: atlas`, `status: ready`,
    `checks.durable_store_reachable: true`, and `durable_chunks: 0` before the

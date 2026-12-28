@@ -14,7 +14,7 @@ from app.generation.errors import (
     RateLimitError,
 )
 from app.generation.fake import FakeLLMClient
-from app.generation.models import REFUSAL_MESSAGE, RawAnswer
+from app.generation.models import REFUSAL_MESSAGE, AskResponse, RawAnswer
 from app.generation.service import GroundedGenerationService
 from app.ingestion.models import ChunkMetadata, DocumentType
 from app.main import app
@@ -137,8 +137,35 @@ def test_post_ask_successful_grounded_answer(client):
     assert cit["source_file"] == "sample.pdf"
     assert cit["page"] == 1
     assert cit["unit"] == 1
+    assert cit["doc_type"] == DocumentType.NOTES.value
+    assert cit["year"] == 2026
     assert cit["page_kind"] == "pdf_page"
     assert "entity integrity" in cit["snippet"]
+
+
+def test_post_ask_separates_answer_sources_from_pyq_sources(mock_service):
+    mock_service.answer = MagicMock(
+        return_value=AskResponse(
+            query="What is a primary key?",
+            answer="A primary key uniquely identifies rows.",
+            refused=False,
+        )
+    )
+    app.dependency_overrides[get_generation_service] = lambda: mock_service
+    try:
+        response = TestClient(app).post(
+            "/ask",
+            json={"query": "What is a primary key?", "subject": "Soft Computing"},
+        )
+        assert response.status_code == 200
+        filters = mock_service.answer.call_args.kwargs["filters"]
+        pyq_filters = mock_service.answer.call_args.kwargs["pyq_filters"]
+        assert filters.exclude_doc_types == (DocumentType.PYQ,)
+        assert filters.doc_type is None
+        assert pyq_filters.doc_type == DocumentType.PYQ
+        assert response.json()["related_pyqs"] == []
+    finally:
+        app.dependency_overrides.pop(get_generation_service, None)
 
 
 def test_post_ask_refusal(client):

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pymupdf
 import pytest
+from app.api.limits import ask_limiter, login_limiter
 from app.config import Settings
 from app.ingestion.models import DocumentTags, IngestionResult
 from app.retrieval.fake import FakeEmbeddingClient
@@ -16,6 +17,8 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Prevent a developer's .env/environment from changing deterministic fixtures."""
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
+    login_limiter.reset()
+    ask_limiter.reset()
 
 
 @pytest.fixture

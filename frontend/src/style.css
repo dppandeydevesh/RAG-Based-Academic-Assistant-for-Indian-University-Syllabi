@@ -784,18 +784,118 @@ kbd {
 }
 
 /* ============================================================
-   RESULTS (2-COLUMN EDITORIAL GRID + STICKY SOURCES)
+   RESULTS (SEPARATE ANSWER, PYQ, AND SOURCE SECTIONS)
    ============================================================ */
 .results {
   margin: 32px 0 64px;
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
 
 .results-single {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.results-stacked > * {
+  min-width: 0;
+}
+
+.result-section-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.result-section-kicker {
+  color: var(--green-700);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+}
+
+.excerpt-notice {
+  margin: -6px 0 14px;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.result-section-heading h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.pyq-panel {
+  padding: 24px 28px;
+}
+
+.pyq-empty {
+  margin: 0;
+  color: var(--ink-3);
+}
+
+.sources-empty {
+  margin: 0;
+  padding: 0 24px 20px;
+  color: var(--ink-3);
+}
+
+.refusal-title {
+  margin: 0 0 8px;
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.pyq-list {
+  margin: 0;
+  padding-left: 24px;
+  display: grid;
+  gap: 16px;
+}
+
+.pyq-item {
+  padding-left: 4px;
+}
+
+.pyq-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.pyq-question-text {
+  margin: 0;
+  padding: 12px 16px;
+  border-left: 3px solid var(--mark);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  line-height: 1.6;
+}
+
+.pyq-source-link {
+  border: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--green-800);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.pyq-source-link:hover,
+.pyq-source-link:focus-visible {
+  text-decoration: underline;
 }
 
 .answer {
@@ -1165,8 +1265,7 @@ kbd {
 .sources {
   display: grid;
   gap: 12px;
-  position: sticky;
-  top: 16px;
+  position: static;
 }
 
 .sources-head-row {
@@ -1233,6 +1332,24 @@ kbd {
   font-size: 14.5px;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.source-title-group {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.source-type-tag {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .source-where {

@@ -161,6 +161,19 @@ def test_bm25_filters_by_metadata():
     )
     assert len(res_mismatch) == 0
 
+    pyq = _make_test_chunk(
+        "c_pyq",
+        "Question 1: Explain normalization.",
+        doc_type=DocumentType.PYQ,
+    )
+    notes = _make_test_chunk("c_notes", "Explain normalization forms.")
+    split_retriever = BM25Retriever([pyq, notes])
+    answer_results = split_retriever.search(
+        "normalization",
+        filters=VectorFilter(exclude_doc_types=(DocumentType.PYQ,)),
+    )
+    assert [result.chunk_id for result in answer_results] == ["c_notes"]
+
 
 def test_bm25_reindexing_chunks():
     retriever = BM25Retriever()

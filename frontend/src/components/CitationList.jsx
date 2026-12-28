@@ -27,11 +27,11 @@ function formatSnippetParagraphs(snippet) {
 }
 
 /**
- * Renders verified citations in an editorial side rail with gold index badges.
+ * Renders verified citations in a separate source section with gold index badges.
  * Explicitly distinguishes physical PDF pages from DOCX logical section breaks.
  * Never synthesizes external links or unverified score labels.
  */
-export function CitationList({ citations, activeSourceIndex = null, onHoverSource }) {
+export function CitationList({ citations = [], activeSourceIndex = null, onHoverSource }) {
   const [copiedId, setCopiedId] = useState(null);
   const timerRef = useRef(null);
 
@@ -40,10 +40,6 @@ export function CitationList({ citations, activeSourceIndex = null, onHoverSourc
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, []);
-
-  if (!citations || citations.length === 0) {
-    return null;
-  }
 
   const handleCopySnippet = async (chunkId, snippet) => {
     if (!navigator.clipboard?.writeText) return;
@@ -59,10 +55,22 @@ export function CitationList({ citations, activeSourceIndex = null, onHoverSourc
 
   const uniqueFiles = new Set(citations.map((c) => c.source_file)).size;
 
+  if (citations.length === 0) {
+    return (
+      <aside className="sources" aria-label="Source citations">
+        <div className="sources-head-row">
+          <h2>Source citations (0)</h2>
+          <span className="sources-sub">No documents</span>
+        </div>
+        <p className="sources-empty">No verifiable source passage was used for this response.</p>
+      </aside>
+    );
+  }
+
   return (
     <aside className="sources" aria-label="Sources">
       <div className="sources-head-row">
-        <h2>Sources ({citations.length})</h2>
+        <h2>Source citations ({citations.length})</h2>
         <span className="sources-sub">
           {uniqueFiles} {uniqueFiles === 1 ? 'document' : 'documents'}
         </span>
@@ -80,6 +88,13 @@ export function CitationList({ citations, activeSourceIndex = null, onHoverSourc
 
           const unitLabel =
             c.unit !== null && c.unit !== undefined ? `Unit ${c.unit}` : 'Unit not assigned';
+          const sourceTypeLabels = {
+            syllabus: 'Syllabus',
+            notes: 'Lecture notes',
+            pyq: 'Previous-year paper',
+            manual: 'Manual',
+          };
+          const sourceType = sourceTypeLabels[c.doc_type] || 'Course source';
           const chunkKey = c.chunk_id || `cit-${idx}`;
           const isActive = activeSourceIndex === idx;
           const paragraphs = formatSnippetParagraphs(c.snippet);
@@ -94,7 +109,11 @@ export function CitationList({ citations, activeSourceIndex = null, onHoverSourc
             >
               <div className="source-head">
                 <span className="source-n">{idx + 1}</span>
-                <span className="source-title">{c.source_file}</span>
+                <div className="source-title-group">
+                  <span className="source-title">{c.source_file}</span>
+                  <span className="source-type-tag">{sourceType}</span>
+                  {c.year && <span className="source-type-tag">{c.year}</span>}
+                </div>
               </div>
 
               <div className="source-where">

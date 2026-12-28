@@ -174,6 +174,45 @@ function renderListEntry(item, key) {
   );
 }
 
+export function RelatedPYQPanel({ relatedPYQs = [], sourceNumbers = new Map(), onJumpToSource }) {
+  return (
+    <section className="panel pyq-panel" aria-labelledby="related-pyq-heading">
+      <div className="result-section-heading">
+        <span className="result-section-kicker">PAST EXAM QUESTIONS</span>
+        <h2 id="related-pyq-heading">Related PYQs</h2>
+      </div>
+      {relatedPYQs.length === 0 ? (
+        <p className="pyq-empty">No closely matching question was found in the indexed PYQ papers.</p>
+      ) : (
+        <ol className="pyq-list">
+          {relatedPYQs.map((item, index) => {
+            const citation = item.citation || {};
+            const sourceNumber = sourceNumbers.get(citation.chunk_id);
+            return (
+              <li className="pyq-item" key={citation.chunk_id || index}>
+                <div className="pyq-meta">
+                  {citation.year && <span className="tag plain">{citation.year} exam</span>}
+                  {citation.unit && <span className="tag plain">Unit {citation.unit}</span>}
+                  {sourceNumber && (
+                    <button
+                      type="button"
+                      className="pyq-source-link"
+                      onClick={() => onJumpToSource?.(sourceNumber - 1)}
+                    >
+                      Source {sourceNumber}
+                    </button>
+                  )}
+                </div>
+                <blockquote className="pyq-question-text">{item.question}</blockquote>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 /**
  * Groups consecutive soft-wrapped prose lines within a block so PDF line breaks unwrap cleanly
  * while keeping headings, lists, and exam question cards distinct.
@@ -488,6 +527,12 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
   const isDirectExcerpt = Boolean(
     result && !isRefusal && result.answer?.startsWith(DIRECT_EXCERPT_PREFIX)
   );
+  const relatedPYQs = result?.related_pyqs || [];
+  const resultCitations = result
+    ? [...(result.citations || []), ...relatedPYQs.map((item) => item.citation).filter(Boolean)]
+    : [];
+  const uniqueCitations = [...new Map(resultCitations.map((cit) => [cit.chunk_id, cit])).values()];
+  const sourceNumbers = new Map(uniqueCitations.map((cit, index) => [cit.chunk_id, index + 1]));
   const filteredSuggestions = SUGGESTED_QUESTIONS.filter(
     (sq) => !selectedSubject || sq.subject === selectedSubject
   );
@@ -497,8 +542,8 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
       <div className="page-head">
         <h1 id="query-heading">Ask a course question</h1>
         <p>
-          Search approved syllabi, lecture notes, and past examination papers with page-level
-          citations.
+          Answers use approved syllabi and lecture notes. Matching past exam questions and page-level
+          source citations appear in separate sections.
         </p>
       </div>
 
@@ -654,21 +699,35 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
         {result && !loading && (
           <>
             {isRefusal ? (
-              <div className="results results-single">
+              <div className="results results-stacked">
                 <article className="panel refusal-card" role="alert">
                   <div className="answer-meta">
                     <span className="tag plain">{submittedMeta.subject}</span>
                     {submittedMeta.unit && <span className="tag plain">Unit {submittedMeta.unit}</span>}
                     <span className="tag tag-refusal">Refused</span>
                   </div>
-                  <h2 className="answer-q">Not found in the provided sources</h2>
+                  <div className="result-section-heading">
+                    <span className="result-section-kicker">QUESTION &amp; ANSWER</span>
+                    <h2>{result.query || query}</h2>
+                  </div>
+                  <p className="refusal-title">Not found in the provided sources</p>
                   <p className="refusal-subtext">
-                    No indexed passage met the evidence threshold for this question.
+                    The indexed syllabus, notes, and past papers did not give a supported answer.
                   </p>
                 </article>
+                <RelatedPYQPanel
+                  relatedPYQs={relatedPYQs}
+                  sourceNumbers={sourceNumbers}
+                  onJumpToSource={jumpToSource}
+                />
+                <CitationList
+                  citations={uniqueCitations}
+                  activeSourceIndex={activeSourceIndex}
+                  onHoverSource={setActiveSourceIndex}
+                />
               </div>
             ) : (
-              <div className="results">
+              <div className="results results-stacked">
                 <article className="panel answer" aria-labelledby="answer-heading">
                   <div className="answer-top-row">
                     <div className="answer-meta">
@@ -697,39 +756,26 @@ export function StudentQueryView({ token, subjects, onAuthExpired }) {
                     </button>
                   </div>
 
-                  <h2 id="answer-heading" className="answer-q">
-                    {result.query || query}
-                  </h2>
+                  <div className="result-section-heading">
+                    <span className="result-section-kicker">QUESTION &amp; ANSWER</span>
+                    <h2 id="answer-heading">{result.query || query}</h2>
+                  </div>
 
-                  <FormattedAnswer text={result.answer} />
-
-                  {result.citations && result.citations.length > 0 && (
-                    <div className="answer-foot">
-                      <span className="answer-foot-label">Cited sources</span>
-                      <div className="cite-pills">
-                        {result.citations.map((cit, idx) => (
-                          <button
-                            key={cit.chunk_id || idx}
-                            type="button"
-                            className={`cite-pill ${activeSourceIndex === idx ? 'active' : ''}`}
-                            onMouseEnter={() => setActiveSourceIndex(idx)}
-                            onMouseLeave={() => setActiveSourceIndex(null)}
-                            onFocus={() => setActiveSourceIndex(idx)}
-                            onBlur={() => setActiveSourceIndex(null)}
-                            onClick={() => jumpToSource(idx)}
-                            aria-label={`Jump to source ${idx + 1}: ${cit.source_file}`}
-                          >
-                            <span className="cite-pill-num">{idx + 1}</span>
-                            <span>{cit.source_file}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                  {isDirectExcerpt && (
+                    <p className="excerpt-notice">
+                      Offline demo mode: this is retrieved source text, not an AI-generated answer.
+                    </p>
                   )}
+                  <FormattedAnswer text={result.answer} />
                 </article>
 
+                <RelatedPYQPanel
+                  relatedPYQs={relatedPYQs}
+                  sourceNumbers={sourceNumbers}
+                  onJumpToSource={jumpToSource}
+                />
                 <CitationList
-                  citations={result.citations}
+                  citations={uniqueCitations}
                   activeSourceIndex={activeSourceIndex}
                   onHoverSource={setActiveSourceIndex}
                 />

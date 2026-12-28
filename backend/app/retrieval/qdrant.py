@@ -132,6 +132,7 @@ class QdrantVectorStore(VectorStore):
         if not filters:
             return None
         conditions: list[FieldCondition] = []
+        excluded: list[FieldCondition] = []
         if filters.subject is not None:
             conditions.append(
                 FieldCondition(key="subject", match=MatchValue(value=filters.subject))
@@ -147,6 +148,11 @@ class QdrantVectorStore(VectorStore):
             conditions.append(
                 FieldCondition(key="doc_type", match=MatchValue(value=filters.doc_type.value))
             )
+        if filters.exclude_doc_types:
+            excluded.extend(
+                FieldCondition(key="doc_type", match=MatchValue(value=kind.value))
+                for kind in filters.exclude_doc_types
+            )
         if filters.unit is not None:
             conditions.append(FieldCondition(key="unit", match=MatchValue(value=filters.unit)))
         if filters.year is not None:
@@ -155,7 +161,9 @@ class QdrantVectorStore(VectorStore):
             conditions.append(
                 FieldCondition(key="source_file", match=MatchValue(value=filters.source_file))
             )
-        return Filter(must=conditions) if conditions else None
+        if not conditions and not excluded:
+            return None
+        return Filter(must=conditions or None, must_not=excluded or None)
 
     def search(
         self,

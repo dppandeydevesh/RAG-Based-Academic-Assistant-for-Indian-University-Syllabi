@@ -269,6 +269,8 @@ class BM25Retriever:
             return False
         if filters.doc_type is not None and meta.doc_type != filters.doc_type:
             return False
+        if meta.doc_type in filters.exclude_doc_types:
+            return False
         if filters.unit is not None and meta.unit != filters.unit:
             return False
         if filters.year is not None and meta.year != filters.year:

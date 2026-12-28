@@ -6,10 +6,12 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.deps import get_settings, inspect_index_storage, set_runtime_lifespan
+from app.api.limits import BodySizeLimitMiddleware, validation_error_response
 from app.api.routes import router as api_router
 from app.auth.bootstrap import ensure_demo_admin, ensure_demo_student
 from app.auth.store import UserStore
@@ -36,6 +38,9 @@ app = FastAPI(
     description="Local academic RAG assistant for Indian university syllabi.",
     lifespan=lifespan,
 )
+app.add_exception_handler(RequestValidationError, validation_error_response)
+# Added before CORS so that rejections still carry CORS and security headers.
+app.add_middleware(BodySizeLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(get_settings().cors_allowed_origins),
@@ -62,8 +67,11 @@ app.include_router(api_router)
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    """Report lightweight process liveness without claiming remote provider availability."""
+async def health() -> dict[str, str]:
+    """Report lightweight process liveness without claiming remote provider availability.
+
+    Async so that it still responds when slow requests occupy every worker thread.
+    """
     return {"status": "ok", "milestone": "complete", "rag_status": "configured"}
 
 
