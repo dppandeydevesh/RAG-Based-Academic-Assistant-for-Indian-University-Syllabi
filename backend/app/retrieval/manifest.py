@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +36,18 @@ class DocumentManifest(BaseModel):
     embedding_model: str
     embedding_dimension: int = Field(ge=1)
     status: str = "indexed"
+
+
+class DurableManifestSource(ABC):
+    """A vector store that also keeps document records, and is the authority on them."""
+
+    @abstractmethod
+    def manifests(self) -> dict[str, DocumentManifest]:
+        """Return every current document record by replacement key."""
+
+    @abstractmethod
+    def save_manifest(self, manifest: DocumentManifest, *, supersedes: str | None = None) -> None:
+        """Commit a document version, optionally dropping the record it was found under."""
 
 
 class ManifestStore:
@@ -279,7 +292,11 @@ class ManifestStore:
             embedding_dimension=dimension,
             status=status,
         )
+        self.put_manifest(manifest)
+        return manifest
 
+    def put_manifest(self, manifest: DocumentManifest) -> None:
+        """Insert or replace an existing manifest record exactly as given."""
         with self._lock:
             conn = self._get_conn()
             with conn:
@@ -311,7 +328,6 @@ class ManifestStore:
                         manifest.status,
                     ),
                 )
-        return manifest
 
     def complete_pending_deletes(self, replacement_key: str) -> None:
         """Mark a replacement complete after Qdrant removed its obsolete chunks."""
