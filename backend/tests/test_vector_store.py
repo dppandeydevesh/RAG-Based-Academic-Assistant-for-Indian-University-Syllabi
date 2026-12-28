@@ -94,11 +94,14 @@ def test_qdrant_filter_isolation(tmp_path: Path):
     c_dbms_u2 = make_dummy_chunk(
         "c_dbms_u2", subject="Database Management Systems", unit=2, text="DBMS Unit 2"
     )
+    c_pyq = make_dummy_chunk(
+        "c_pyq", doc_type=DocumentType.PYQ, text="Question 1: Explain database normalization."
+    )
 
     # Identical vector for all chunks
     vec = [0.5, 0.5, 0.5, 0.5]
-    store.upsert([c_dbms, c_os, c_dbms_u2], [vec, vec, vec])
-    assert store.count() == 3
+    store.upsert([c_dbms, c_os, c_dbms_u2, c_pyq], [vec, vec, vec, vec])
+    assert store.count() == 4
 
     # Filter by subject: Operating Systems only
     res_os = store.search(vec, top_k=5, filters=VectorFilter(subject="Operating Systems"))
@@ -116,6 +119,13 @@ def test_qdrant_filter_isolation(tmp_path: Path):
     # Filter by unit that has no chunks
     res_empty = store.search(vec, top_k=5, filters=VectorFilter(unit=99))
     assert len(res_empty) == 0
+
+    answer_sources = store.search(
+        vec,
+        top_k=5,
+        filters=VectorFilter(exclude_doc_types=(DocumentType.PYQ,)),
+    )
+    assert {result.chunk_id for result in answer_sources} == {"c_dbms", "c_os", "c_dbms_u2"}
 
     store.close()
 

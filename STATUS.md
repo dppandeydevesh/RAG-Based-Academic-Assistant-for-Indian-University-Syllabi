@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 3 December 2026 (Asia/Kolkata).
+Last updated: 4 December 2026 (Asia/Kolkata).
 
 ## Initial inspection
 
@@ -209,3 +209,35 @@ Last updated: 3 December 2026 (Asia/Kolkata).
 - The Atlas adapter validates persisted embedding provider/model/dimension and fails clearly on mismatch. `docs/demo.md` and `.env.example` describe the Free (M0) setup. Atlas M0 currently has a hard 512 MB cap; source documents still need uploading through the admin UI after deployment.
 - Added `pymongo[srv]` and resolved `uv.lock` with PyMongo 4.20.2 and dnspython 2.9.2. `make lint` and `git diff --check` pass; software tests were not run. Atlas connectivity/restart behavior remains unverified because no Atlas cluster credentials were supplied. No Atlas cluster, Render environment, service plan, or deployment was changed. The project is not yet live on Atlas.
 - SQLite authentication and document manifests remain ephemeral on Render Free. Bootstrap credentials recover demo accounts; manifests/history do not survive replacement. The strongest root-cause fix for hosted retrieval is prepared locally but still requires publication, API environment setup, uploading authorized source files, and post-restart verification.
+
+## Atlas Free deployment verification - 4 December 2026
+
+- PR #6 merged into `main` as `06aa56cfe20d0fe475f8cddde064cb114e20ed36`. The post-merge CodeQL Advanced run completed successfully.
+- Read-only live checks returned `/health` = `ok`, `/subjects` = all four configured subjects, frontend HTTP 200, and login CORS preflight HTTP 200 with the expected frontend origin. Post-merge CodeQL succeeded.
+- Correction: `/ready` returned `durable_store_reachable=true`, but that field was incorrectly true for local Qdrant. The check did not prove Atlas connectivity. The supplied Atlas screenshot shows the selected project has no cluster. Update `/ready` to report the configured vector-store provider and mark local Qdrant as non-durable.
+- The live API deployment is available, but Atlas cluster connectivity, admin login, ingestion, answer/citation behavior, persistence after a Render restart, and a nonempty durable index remain unverified. Do not upload source documents until Atlas is configured. No secrets were accessed or changed in this session.
+
+## Local presentation readiness - 4 December 2026
+
+- Configured the ignored local `.env` for Qdrant local storage, OCR, and local faculty/student demo accounts. Local embedding and generation providers remain `fake`; no Gemini key or Atlas URI is configured.
+- Installed the missing locked PyMongo/dnspython dependencies into `.venv`. `make test` passed (231 passed, 1 deselected); `make test-ocr` passed (1 passed); `make lint` passed; `make frontend-build` passed.
+- Started the API at `http://127.0.0.1:8000` and Vite at `http://127.0.0.1:5173`. Health/readiness and subject endpoints returned successfully. `/ready` reports 21 indexed documents and 444 local Qdrant chunks; `durable_store_reachable=false` is expected for local-only mode.
+- Indexed the supplied `BCSE1004_Module1_searchable_v2.pdf` and `BCSE1004_Module_2_searchable_v2.pdf` locally under Cryptography, units 1 and 2. Both indexed without OCR warnings. An exact “Affine Cipher” retrieval returned a source excerpt cited to Module 1, physical PDF page 23. A natural-language answer is not available with the fake offline generation provider.
+- The local frontend returned HTTP 200, but a manual browser interaction was not completed in this session. Do not describe the local browser login/query screen as visually verified. The local index and credentials are machine-local and are not part of the hosted Render/Atlas setup.
+
+## Local course-material expansion - 4 December 2026
+
+- Indexed the user-provided Industrial Management syllabus and Modules 1-2; the ASD syllabus and Units 1-3; and the Crystal/FDD/Lean slide deck after converting a temporary copy to PDF for page-based citations. Also indexed DD path graph, software sizing/function-point, and software-testing numerical PDFs as supplemental ASD notes based on their content and the ASD syllabus coverage of Agile estimation/testing. Original files were left untouched.
+- All newly uploaded materials indexed. Local active-subject totals after the later syllabus uploads are: Agile Software Development (1 syllabus, 7 notes, 6 PYQs), Industrial Management (1 syllabus, 2 notes, 4 PYQs), Cryptography (1 syllabus, 2 notes, 3 PYQs), and Soft Computing (1 syllabus, 0 notes, 5 PYQs). The index also contains one old synthetic Database Management Systems note outside the active four-subject list; the API subject allowlist excludes it. Overall `/ready`: 34 documents, 917 chunks.
+- Tesseract processed all pages of the scanned supplemental PDFs. Warnings were limited to unassigned-unit advisories on syllabus/mixed-topic material, one ASD Unit 1 page where OCR did not improve native text, and Industrial Management Module 2 page 93 where OCR returned no text but native text was retained. These are extraction advisories, not proof of complete visual QA.
+- Sample checks: “What is the meaning of Management?” with Industrial Management, notes, Unit 1 returned the matching definition cited to Module 1, physical PDF page 3; “Crystal Framework” returned the converted slide PDF, page 6; “Affine Cipher” still cites Cryptography Module 1, physical PDF page 23. A Soft Computing query for “McCulloch Pitts neuron” returned an unrelated backpropagation PYQ excerpt, so retrieval relevance and answer correctness are not verified across the corpus. Offline fake generation returns excerpts only, not model-generated answers.
+- The user-provided Soft Computing syllabus PDF's third page is visually blank; its page-3 no-text warning is expected. A topic-specific syllabus query returned only the beginning of the syllabus chunk, not the requested topic, although it cited physical page 1. This confirms the relevance limitation with offline fake generation.
+- Soft Computing lecture notes are still needed for notes coverage across all four subjects. Do not claim that every subject has complete notes or that all answers have been validated.
+
+## Answer, PYQ, and citation presentation cross-check - 4 December 2026
+
+- Split query results into three visible sections: Question & Answer, Related PYQs, and Source citations. The answer search excludes PYQ documents by default; PYQs are shown as verbatim question blocks only when the question text matches the query. Citation cards display source type and academic/exam year, alongside unit, physical PDF page, and excerpt. Empty PYQ/citation sections explain when no matching evidence exists.
+- In offline fake-generation mode, the UI labels retrieved text as a direct source excerpt and explicitly says it is not an AI-generated answer. Do not present offline excerpts as verified natural-language answers.
+- Added regression coverage for BM25/Qdrant PYQ exclusion from answer retrieval, API filter separation, question-block extraction and conservative matching, citation provenance metadata, separate PYQ/citation UI sections, and empty states.
+- Verification: `make test` passed (238 passed, 1 deselected); frontend tests passed (26); `make frontend-build` passed; `make lint` and `git diff --check` passed. Authenticated loopback `/ask` checks against the 34-document, 917-chunk local index verified: Soft Computing returns a syllabus excerpt with three matching McCulloch-Pitts PYQs; Agile refuses an unsupported generated answer but lists two matching Agile Manifesto PYQs; Cryptography Affine Cipher cites Module 1 physical PDF page 23; Industrial Management's meaning query cites Module 1 physical PDF page 3 and no longer shows a loosely matching Financial Management PYQ.
+- Browser visual acceptance was not completed. The frontend component-render tests and production build verify the section markup, but do not replace a user-visible browser walkthrough. Local generation remains fake/offline; answer correctness across the full corpus is not verified. Soft Computing still has no lecture notes.

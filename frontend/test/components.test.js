@@ -15,9 +15,12 @@ const { CitationList } = await vite.ssrLoadModule('/src/components/CitationList.
 const { AdminUploadView } = await vite.ssrLoadModule('/src/components/AdminUploadView.jsx');
 const { Header } = await vite.ssrLoadModule('/src/components/Header.jsx');
 const { LoginView } = await vite.ssrLoadModule('/src/components/LoginView.jsx');
-const { StudentQueryView, FormattedAnswer, parseAcademicAnswer } = await vite.ssrLoadModule(
-  '/src/components/StudentQueryView.jsx'
-);
+const {
+  StudentQueryView,
+  FormattedAnswer,
+  parseAcademicAnswer,
+  RelatedPYQPanel,
+} = await vite.ssrLoadModule('/src/components/StudentQueryView.jsx');
 const { App } = await vite.ssrLoadModule('/src/App.jsx');
 
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
@@ -40,6 +43,53 @@ test('citations render the provenance contract without requiring retrieval score
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /id="src-1"/);
   assert.doesNotMatch(html, /<script>|RRF Score|Dense Score|BM25 Score|Section Break/i);
+});
+
+test('empty citation block explains that no source was used', () => {
+  const html = render(CitationList, { citations: [] });
+  assert.match(html, /Source citations \(0\)/);
+  assert.match(html, /No verifiable source passage was used/);
+});
+
+test('source citations identify document type and exam year', () => {
+  const html = render(CitationList, {
+    citations: [
+      {
+        chunk_id: 'pyq-1',
+        source_file: 'soft-computing-2025.pdf',
+        doc_type: 'pyq',
+        year: 2025,
+        unit: 2,
+        page: 7,
+        page_kind: 'pdf_page',
+        snippet: 'Question 7: Explain the neuron model.',
+      },
+    ],
+  });
+  assert.match(html, /Source citations \(1\)/);
+  assert.match(html, /Previous-year paper/);
+  assert.match(html, /2025/);
+  assert.match(html, /Page 7 \(physical PDF\)/);
+});
+
+test('related PYQ panel is visually separate and has an explicit empty state', () => {
+  const emptyHtml = render(RelatedPYQPanel, { relatedPYQs: [] });
+  assert.match(emptyHtml, /Related PYQs/);
+  assert.match(emptyHtml, /No closely matching question was found/);
+
+  const html = render(RelatedPYQPanel, {
+    relatedPYQs: [
+      {
+        question: 'Question 7: Explain the neuron model.',
+        citation: { chunk_id: 'pyq-1', year: 2025, unit: 2 },
+      },
+    ],
+    sourceNumbers: new Map([['pyq-1', 1]]),
+  });
+  assert.match(html, /PAST EXAM QUESTIONS/);
+  assert.match(html, /Question 7: Explain the neuron model\./);
+  assert.match(html, /2025 exam/);
+  assert.match(html, /Source 1/);
 });
 
 test('admin upload selects an available subject for the upload form', () => {

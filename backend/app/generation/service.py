@@ -1,18 +1,26 @@
-"""Grounded answer generation service enforcing source citation and refusal."""
+"""Grounded answer service with separately verified citations and related PYQs."""
 
 import logging
 
 from app.generation.base import LLMClient
 from app.generation.errors import MalformedGenerationError
-from app.generation.models import REFUSAL_MESSAGE, AskResponse, Citation, RawAnswer
+from app.generation.models import (
+    REFUSAL_MESSAGE,
+    AskResponse,
+    Citation,
+    RawAnswer,
+    RelatedPYQ,
+)
+from app.ingestion.models import DocumentType
 from app.retrieval.base import SearchResult, VectorFilter
+from app.retrieval.questions import extract_pyq_questions, question_matches_query
 from app.retrieval.service import RetrievalService
 
 logger = logging.getLogger(__name__)
 
 
 class GroundedGenerationService:
-    """Orchestrates retrieval and grounded generation with strict citation validation."""
+    """Orchestrate answer retrieval, PYQ matching, and citation validation."""
 
     def __init__(
         self,
@@ -34,69 +42,95 @@ class GroundedGenerationService:
         query: str,
         *,
         filters: VectorFilter | None = None,
+        pyq_filters: VectorFilter | None = None,
         top_k: int | None = None,
         score_threshold: float | None = None,
     ) -> AskResponse:
-        """Answer an academic question strictly from retrieved sources.
+        """Answer from the main source set and return matching PYQs separately.
 
-        Refuses with `Not found in the provided sources` if:
-        - Retrieval returns no chunks above the score threshold.
-        - The model explicitly abstains.
-        - The model output is malformed.
-        - The cited chunk IDs cannot be verified against retrieved chunks.
+        When `filters` leaves PYQs out and the main sources give no answer, the
+        retrieved PYQ passages are tried once as answer evidence before refusing.
+
+        Every citation is resolved from a retrieved chunk. Related PYQs are exact
+        question blocks from PYQ-tagged chunks and require lexical topic overlap.
         """
         cleaned_query = query.strip()
         if not cleaned_query:
-            return AskResponse(
-                query=query,
-                answer=REFUSAL_MESSAGE,
-                citations=[],
-                refused=True,
-            )
+            return AskResponse(query=query, answer=REFUSAL_MESSAGE, refused=True)
 
-        # 1. Retrieve candidate chunks matching filters and threshold
+        pyq_chunks: list[SearchResult] = []
+        if pyq_filters is not None:
+            pyq_chunks = self.retrieval_service.retrieve(
+                cleaned_query,
+                top_k=min(top_k or 5, 10),
+                filters=pyq_filters,
+                score_threshold=score_threshold,
+            )
+        related_pyqs = self._match_related_pyqs(cleaned_query, pyq_chunks)
+
         retrieved_chunks = self.retrieval_service.retrieve(
             cleaned_query,
             top_k=top_k,
             filters=filters,
             score_threshold=score_threshold,
         )
+        evidence_sets = [retrieved_chunks]
+        # An explicit document-type filter must never be widened to PYQs.
+        if filters is not None and DocumentType.PYQ in filters.exclude_doc_types:
+            evidence_sets.append(pyq_chunks)
 
-        # Refuse immediately if no evidence is found
-        if not retrieved_chunks:
-            return AskResponse(
-                query=query,
-                answer=REFUSAL_MESSAGE,
-                citations=[],
-                refused=True,
+        for chunks in evidence_sets:
+            if not chunks:
+                continue
+            try:
+                raw_answer = self.llm_client.generate_raw_answer(cleaned_query, chunks)
+            except MalformedGenerationError as exc:
+                logger.warning("Generation output malformed; refusing question: %s", exc)
+                break
+            response = self._validate_and_build_response(
+                query, raw_answer, chunks, related_pyqs=related_pyqs
             )
+            if not response.refused:
+                return response
 
-        # 2. Invoke LLM client with untrusted-data boundaries
-        try:
-            raw_answer = self.llm_client.generate_raw_answer(cleaned_query, retrieved_chunks)
-        except MalformedGenerationError as exc:
-            logger.warning("Generation output malformed; refusing question: %s", exc)
-            return AskResponse(
-                query=query,
-                answer=REFUSAL_MESSAGE,
-                citations=[],
-                refused=True,
-            )
+        return AskResponse(
+            query=query,
+            answer=REFUSAL_MESSAGE,
+            related_pyqs=related_pyqs,
+            refused=True,
+        )
 
-        # 3. Validate answer and resolve citations
-        return self._validate_and_build_response(query, raw_answer, retrieved_chunks)
+    def _match_related_pyqs(self, query: str, results: list[SearchResult]) -> list[RelatedPYQ]:
+        """Keep explicit PYQ question blocks only when their topic matches the query."""
+        related: list[RelatedPYQ] = []
+        seen_questions: set[str] = set()
+        for result in results:
+            citation = self._build_citation(result)
+            for question in extract_pyq_questions(result.text):
+                normalized = " ".join(question.casefold().split())
+                if normalized in seen_questions or not question_matches_query(
+                    query, question, subject=result.metadata.subject
+                ):
+                    continue
+                seen_questions.add(normalized)
+                related.append(RelatedPYQ(question=question, citation=citation))
+                if len(related) >= 5:
+                    return related
+        return related
 
     def _validate_and_build_response(
         self,
         query: str,
         raw_answer: RawAnswer,
         retrieved_chunks: list[SearchResult],
+        *,
+        related_pyqs: list[RelatedPYQ] | None = None,
     ) -> AskResponse:
         trimmed_answer = raw_answer.answer.strip()
         normalized_refusal = REFUSAL_MESSAGE.casefold()
         normalized_answer = trimmed_answer.casefold().rstrip(".!")
+        pyqs = related_pyqs or []
 
-        # Refuse when answer is blank, explicitly abstains without evidence, or has no citations.
         if (
             not trimmed_answer
             or normalized_answer == normalized_refusal
@@ -105,48 +139,50 @@ class GroundedGenerationService:
             return AskResponse(
                 query=query,
                 answer=REFUSAL_MESSAGE,
-                citations=[],
+                related_pyqs=pyqs,
                 refused=True,
             )
 
-        # Build chunk lookup map for citation resolution
-        chunk_map = {c.chunk_id: c for c in retrieved_chunks}
-        verified_citations: list[Citation] = []
+        chunk_map = {chunk.chunk_id: chunk for chunk in retrieved_chunks}
+        citations: list[Citation] = []
         seen_chunk_ids: set[str] = set()
+        for chunk_id in raw_answer.cited_chunk_ids:
+            matched = chunk_map.get(chunk_id)
+            if matched is None or chunk_id in seen_chunk_ids:
+                logger.debug("Discarded unknown or unretrieved citation chunk: %s", chunk_id)
+                continue
+            seen_chunk_ids.add(chunk_id)
+            citations.append(self._build_citation(matched))
 
-        for cid in raw_answer.cited_chunk_ids:
-            if cid in chunk_map and cid not in seen_chunk_ids:
-                seen_chunk_ids.add(cid)
-                matched = chunk_map[cid]
-                verified_citations.append(
-                    Citation(
-                        chunk_id=matched.chunk_id,
-                        source_file=matched.metadata.source_file,
-                        unit=matched.metadata.unit,
-                        page=matched.metadata.page,
-                        page_kind=matched.metadata.page_kind,
-                        snippet=matched.text,
-                        score=matched.score,
-                        dense_score=matched.dense_score,
-                        bm25_score=matched.bm25_score,
-                    )
-                )
-            else:
-                # Discard unknown chunk ID without raising an error
-                logger.debug("Discarded unknown or unretrieved chunk ID in citation: %s", cid)
-
-        # If after resolving all cited IDs none are verified, refuse
-        if not verified_citations:
+        if not citations:
             return AskResponse(
                 query=query,
                 answer=REFUSAL_MESSAGE,
-                citations=[],
+                related_pyqs=pyqs,
                 refused=True,
             )
 
         return AskResponse(
             query=query,
             answer=trimmed_answer,
-            citations=verified_citations,
+            citations=citations,
+            related_pyqs=pyqs,
             refused=False,
+        )
+
+    @staticmethod
+    def _build_citation(result: SearchResult) -> Citation:
+        """Create page provenance directly from stored chunk metadata."""
+        return Citation(
+            chunk_id=result.chunk_id,
+            source_file=result.metadata.source_file,
+            doc_type=result.metadata.doc_type,
+            year=result.metadata.year,
+            unit=result.metadata.unit,
+            page=result.metadata.page,
+            page_kind=result.metadata.page_kind,
+            snippet=result.text,
+            score=result.score,
+            dense_score=result.dense_score,
+            bm25_score=result.bm25_score,
         )

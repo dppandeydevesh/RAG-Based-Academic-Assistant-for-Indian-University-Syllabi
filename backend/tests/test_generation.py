@@ -18,7 +18,7 @@ from app.generation.models import REFUSAL_MESSAGE, RawAnswer
 from app.generation.prompt import build_user_prompt
 from app.generation.service import GroundedGenerationService
 from app.ingestion.models import ChunkMetadata, DocumentType
-from app.retrieval.base import SearchResult
+from app.retrieval.base import SearchResult, VectorFilter
 from app.retrieval.service import RetrievalService
 
 
@@ -29,6 +29,7 @@ def _make_search_result(
     unit: int = 1,
     score: float = 0.85,
     page_kind: str = "pdf_page",
+    doc_type: DocumentType = DocumentType.NOTES,
 ) -> SearchResult:
     return SearchResult(
         chunk_id=chunk_id,
@@ -41,7 +42,7 @@ def _make_search_result(
             page_kind=page_kind,
             extraction="native",
             subject="Database Management Systems",
-            doc_type=DocumentType.NOTES,
+            doc_type=doc_type,
             unit=unit,
             year=2026,
             topic="Relational Keys",
@@ -246,10 +247,128 @@ def test_grounded_service_successful_answer():
     cit = response.citations[0]
     assert cit.chunk_id == "chk-1"
     assert cit.source_file == "sample_dbms.pdf"
+    assert cit.doc_type == DocumentType.NOTES
+    assert cit.year == 2026
     assert cit.page == 1
     assert cit.unit == 1
     assert cit.page_kind == "pdf_page"
     assert cit.snippet == "Student has student_id as primary key."
+
+
+def test_grounded_service_separates_matching_pyqs_from_answer_sources():
+    notes = _make_search_result(
+        "notes-1", "The McCulloch-Pitts neuron implements a threshold logic function."
+    )
+    pyq = _make_search_result(
+        "pyq-1",
+        "Question 6: Explain backpropagation in multilayer neural networks.\n\n"
+        "Question 7: Implement the OR function using a McCulloch-Pitts neuron.",
+        page=2,
+        doc_type=DocumentType.PYQ,
+    )
+    mock_retrieval = MagicMock()
+    mock_retrieval.retrieve.side_effect = lambda query, **kwargs: (
+        [pyq] if kwargs["filters"].doc_type == DocumentType.PYQ else [notes]
+    )
+    llm = FakeLLMClient(
+        canned_answers={
+            "McCulloch Pitts neuron": RawAnswer(
+                answer="The McCulloch-Pitts neuron implements a threshold logic function.",
+                cited_chunk_ids=["notes-1"],
+            )
+        }
+    )
+
+    response = GroundedGenerationService(mock_retrieval, llm).answer(
+        "McCulloch Pitts neuron",
+        filters=VectorFilter(exclude_doc_types=(DocumentType.PYQ,)),
+        pyq_filters=VectorFilter(doc_type=DocumentType.PYQ),
+    )
+
+    assert response.refused is False
+    assert [citation.doc_type for citation in response.citations] == [DocumentType.NOTES]
+    assert [item.question for item in response.related_pyqs] == [
+        "Question 7: Implement the OR function using a McCulloch-Pitts neuron."
+    ]
+    assert response.related_pyqs[0].citation.doc_type == DocumentType.PYQ
+    assert response.related_pyqs[0].citation.page == 2
+
+
+def _pyq_fallback_service(
+    main: list[SearchResult], raw_answers: list[RawAnswer | Exception]
+) -> tuple[GroundedGenerationService, MagicMock]:
+    pyq = _make_search_result(
+        "pyq-1", "Question 1: Explain backpropagation.", doc_type=DocumentType.PYQ
+    )
+    retrieval = MagicMock()
+    retrieval.retrieve.side_effect = lambda query, **kwargs: (
+        [pyq] if kwargs["filters"].doc_type == DocumentType.PYQ else main
+    )
+    llm = MagicMock()
+    llm.generate_raw_answer.side_effect = raw_answers
+    return GroundedGenerationService(retrieval, llm), llm
+
+
+_PYQ_ANSWER = RawAnswer(answer="Backpropagation was asked in 2026.", cited_chunk_ids=["pyq-1"])
+_MAIN_FILTERS = VectorFilter(exclude_doc_types=(DocumentType.PYQ,))
+_PYQ_FILTERS = VectorFilter(doc_type=DocumentType.PYQ)
+
+
+@pytest.mark.parametrize("main_sources_exist", [False, True])
+def test_grounded_service_falls_back_to_pyqs_when_main_sources_do_not_answer(main_sources_exist):
+    main = [_make_search_result("notes-1", "Course outcomes.")] if main_sources_exist else []
+    declined = [RawAnswer(answer=REFUSAL_MESSAGE, cited_chunk_ids=[])] if main else []
+    service, llm = _pyq_fallback_service(main, [*declined, _PYQ_ANSWER])
+
+    response = service.answer(
+        "What is backpropagation?", filters=_MAIN_FILTERS, pyq_filters=_PYQ_FILTERS
+    )
+
+    assert response.refused is False
+    assert [citation.chunk_id for citation in response.citations] == ["pyq-1"]
+    assert response.citations[0].doc_type == DocumentType.PYQ
+    assert len(response.related_pyqs) == 1
+    assert llm.generate_raw_answer.call_count == len(declined) + 1
+
+
+def test_grounded_service_prefers_main_sources_over_pyqs():
+    notes = _make_search_result("notes-1", "Backpropagation updates weights.")
+    answer = RawAnswer(answer="It updates weights.", cited_chunk_ids=["notes-1"])
+    service, llm = _pyq_fallback_service([notes], [answer])
+
+    response = service.answer(
+        "What is backpropagation?", filters=_MAIN_FILTERS, pyq_filters=_PYQ_FILTERS
+    )
+
+    assert [citation.chunk_id for citation in response.citations] == ["notes-1"]
+    assert llm.generate_raw_answer.call_count == 1
+
+
+def test_grounded_service_keeps_explicit_document_type_filter():
+    service, llm = _pyq_fallback_service([], [_PYQ_ANSWER])
+
+    response = service.answer(
+        "What is backpropagation?",
+        filters=VectorFilter(doc_type=DocumentType.NOTES),
+        pyq_filters=_PYQ_FILTERS,
+    )
+
+    assert response.refused is True
+    assert response.citations == []
+    llm.generate_raw_answer.assert_not_called()
+
+
+def test_grounded_service_does_not_retry_malformed_output_with_pyqs():
+    notes = _make_search_result("notes-1", "Backpropagation updates weights.")
+    service, llm = _pyq_fallback_service([notes], [MalformedGenerationError("bad"), _PYQ_ANSWER])
+
+    response = service.answer(
+        "What is backpropagation?", filters=_MAIN_FILTERS, pyq_filters=_PYQ_FILTERS
+    )
+
+    assert response.refused is True
+    assert len(response.related_pyqs) == 1
+    assert llm.generate_raw_answer.call_count == 1
 
 
 def test_fake_llm_quotes_retrieved_text_instead_of_inventing_an_answer():

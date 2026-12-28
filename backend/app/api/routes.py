@@ -21,6 +21,7 @@ from app.api.deps import (
     refresh_runtime_bm25,
     resolve_override_pipeline,
 )
+from app.api.limits import login_limiter, question_slot, start_login_attempt
 from app.api.models import AskRequest, IngestResponse, SubjectsResponse
 from app.auth.deps import (
     get_user_store,
@@ -64,7 +65,7 @@ from app.retrieval.errors import (
 router = APIRouter()
 
 # Bound concurrent Argon2id verifications (64 MiB each) to prevent CPU/RAM exhaustion.
-_LOGIN_SEMAPHORE = threading.Semaphore(4)
+_LOGIN_SEMAPHORE = threading.Semaphore(2)
 _BIDI_AND_CONTROL_CHARS = frozenset(
     {
         "\u200e",
@@ -98,6 +99,7 @@ _BIDI_AND_CONTROL_CHARS = frozenset(
     summary="Authenticate user and return signed JWT access token (alias)",
 )
 def login(
+    http_request: Request,
     request: LoginRequest,
     settings: Annotated[Settings, Depends(get_settings)],
     store: Annotated[UserStore, Depends(get_user_store)],
@@ -111,6 +113,8 @@ def login(
             ),
         )
 
+    # Counted before hashing so parallel guesses cannot slip past the limit.
+    attempt = start_login_attempt(http_request, request.username, settings)
     user = store.get_user(request.username)
     with _LOGIN_SEMAPHORE:
         if user is None:
@@ -126,6 +130,7 @@ def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    login_limiter.release(attempt)
     expires_delta = timedelta(minutes=settings.jwt_expire_minutes)
     token = create_access_token(
         username=user.username,
@@ -187,6 +192,14 @@ def ask_question(
         subject=normalized_subject,
         allowed_subjects=None if normalized_subject is not None else settings.subjects,
         doc_type=request.doc_type,
+        exclude_doc_types=(DocumentType.PYQ,) if request.doc_type is None else (),
+        unit=request.unit,
+        year=request.year,
+    )
+    pyq_filters = VectorFilter(
+        subject=normalized_subject,
+        allowed_subjects=None if normalized_subject is not None else settings.subjects,
+        doc_type=DocumentType.PYQ,
         unit=request.unit,
         year=request.year,
     )
@@ -197,12 +210,14 @@ def ask_question(
         effective_threshold = max(effective_threshold, settings.retrieval_score_threshold)
 
     try:
-        return service.answer(
-            query=request.query,
-            filters=filters,
-            top_k=request.top_k,
-            score_threshold=effective_threshold,
-        )
+        with question_slot(current_user.username, settings):
+            return service.answer(
+                query=request.query,
+                filters=filters,
+                pyq_filters=pyq_filters,
+                top_k=request.top_k,
+                score_threshold=effective_threshold,
+            )
     except (MissingApiKeyError, RetrievalMissingApiKeyError) as exc:
         raise HTTPException(
             status_code=503,

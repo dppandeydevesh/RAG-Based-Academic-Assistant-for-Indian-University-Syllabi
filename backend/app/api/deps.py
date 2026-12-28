@@ -154,13 +154,14 @@ def inspect_index_storage(settings: Settings) -> dict[str, int | bool]:
         stack.callback(release_store)
         manifest_store = create_manifest_store(settings)
         stack.callback(manifest_store.close)
-        durable_count = vector_store.count()
-        durable_connected = True
+        durable_count = 0
+        durable_connected = False
         if settings.vector_store_provider == "atlas":
             if not isinstance(vector_store, AtlasBackedVectorStore):
                 raise RuntimeError("Atlas provider did not create the Atlas-backed vector store")
             vector_store.check_connection()
             durable_count = vector_store.durable_count()
+            durable_connected = True
         return {
             "qdrant_points": vector_store.count(),
             "durable_chunks": durable_count,

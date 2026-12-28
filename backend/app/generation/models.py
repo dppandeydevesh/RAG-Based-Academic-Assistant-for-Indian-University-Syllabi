@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.ingestion.models import DocumentType
+
 REFUSAL_MESSAGE = "Not found in the provided sources"
 
 
@@ -28,6 +30,8 @@ class Citation(BaseModel):
 
     chunk_id: str
     source_file: str
+    doc_type: DocumentType
+    year: int | None = None
     unit: int | None = None
     page: int
     page_kind: str
@@ -35,6 +39,15 @@ class Citation(BaseModel):
     score: float | None = None
     dense_score: float | None = None
     bm25_score: float | None = None
+
+
+class RelatedPYQ(BaseModel):
+    """A verbatim, topic-matched exam question with its source citation."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    question: str
+    citation: Citation
 
 
 class AskResponse(BaseModel):
@@ -45,4 +58,5 @@ class AskResponse(BaseModel):
     query: str
     answer: str
     citations: list[Citation] = Field(default_factory=list)
+    related_pyqs: list[RelatedPYQ] = Field(default_factory=list)
     refused: bool = False

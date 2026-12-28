@@ -6,8 +6,7 @@ from typing import Protocol
 
 from app.retrieval.base import SearchResult
 from app.retrieval.bm25 import DEFAULT_STOPWORDS
-
-_QUESTION_HEADING_RE = re.compile(r"^(?:question\s+\d+|q\d+\.?)\b", re.IGNORECASE)
+from app.retrieval.questions import extract_question_blocks
 
 
 class RerankerClient(Protocol):
@@ -24,28 +23,6 @@ def _content_tokens(text: str) -> list[str]:
         for token in re.findall(r"[a-z0-9]+", text.casefold())
         if len(token) > 1 and token not in DEFAULT_STOPWORDS
     ]
-
-
-def _extract_question_blocks(text: str) -> list[str]:
-    """Split a chunk into multi-line Question blocks for accurate PYQ matching."""
-    blocks: list[str] = []
-    current: list[str] = []
-    for raw_line in text.splitlines():
-        stripped = raw_line.strip()
-        if _QUESTION_HEADING_RE.match(stripped):
-            if current:
-                blocks.append(" ".join(current))
-                current.clear()
-            current.append(stripped)
-        elif current:
-            if not stripped:
-                blocks.append(" ".join(current))
-                current.clear()
-            else:
-                current.append(stripped)
-    if current:
-        blocks.append(" ".join(current))
-    return blocks
 
 
 class TermOverlapReranker:
@@ -76,7 +53,7 @@ class TermOverlapReranker:
             phrase_match = 1.0 if normalized_query in " ".join(text_words) else 0.0
 
             question_bonus = 0.0
-            for block in _extract_question_blocks(candidate.text):
+            for block in extract_question_blocks(candidate.text):
                 block_tokens = set(re.findall(r"[a-z0-9]+", block.casefold()))
                 block_cov = len(unique_query_tokens & block_tokens) / len(unique_query_tokens)
                 if block_cov >= 0.5:

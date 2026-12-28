@@ -96,6 +96,12 @@ class Settings(BaseSettings):
     jwt_secret: str | None = None
     jwt_algorithm: Literal["HS256"] = "HS256"
     jwt_expire_minutes: int = Field(default=60, ge=1, le=10080)
+    login_max_failures_per_ip: int = Field(default=50, ge=1, le=10_000)
+    login_max_failures_per_user: int = Field(default=100, ge=1, le=10_000)
+    client_ip_header: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]+$")
+    ask_max_per_minute: int = Field(default=20, ge=1, le=1000)
+    ask_max_per_day: int = Field(default=300, ge=1, le=100_000)
+    ask_max_concurrent: int = Field(default=8, ge=1, le=32)
     demo_student_username: str | None = Field(default=None, min_length=1, max_length=100)
     demo_student_password: SecretStr | None = None
     demo_admin_username: str | None = Field(default=None, min_length=1, max_length=100)
